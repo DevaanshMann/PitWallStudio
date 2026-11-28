@@ -1,0 +1,6 @@
+#!/bin/sh
+# Reject commit messages that mention AI assistance.
+if grep -qiE 'claude|anthropic|co-authored-by|generated with|openai|codex|chatgpt|🤖' "$1"; then
+  echo "commit-msg hook: commit message must not mention AI assistance (see AGENTS.md rule 1)." >&2
+  exit 1
+fi
