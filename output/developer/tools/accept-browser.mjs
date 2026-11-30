@@ -1,6 +1,9 @@
 // Build verification tool (not part of the game). Run: node output/developer/tools/accept-browser.mjs
 // Runs design-doc-v2 §8 acceptance tests against output/developer/index.html in headless Chrome.
+import { readFileSync } from 'node:fs';
 import { launch, openPage, sleep } from './cdp.mjs';
+
+const params = JSON.parse(readFileSync(new URL('../params.json', import.meta.url), 'utf8'));
 
 const BASE = new URL('../index.html', import.meta.url).href;
 const results = [];
@@ -184,24 +187,49 @@ async function scRun(port, box) {
   return out;
 }
 
-// Test 9: HARD and EASY with ?seed=42&sc=20 — tower ages at end of lap 19 and PIT tags after lap 20.
-async function rivalsSc(port, difficulty) {
-  const out = {};
-  await withPage(port, '?seed=42&sc=20', async (p) => {
+// Test 9 setup (task 11, replaces the design's literal sc=20, where no rival is eligible):
+// ?seed=42&sc=8 puts the three soft starters past ⌈0.4 × cliff⌉ and keeps both medium starters below it.
+const SC9_LAP = 8;
+const towerRows = `[...document.querySelectorAll('#tower-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()))`;
+
+// Records the tower when lap `scLap` starts, then the PIT-tagged cars after laps scLap..scLap+2.
+async function pitWatch(port, difficulty, query) {
+  const out = { pits: {} };
+  await withPage(port, query, async (p) => {
     await start(p, { difficulty });
     await p.key('f');
-    await until(p, `!document.getElementById('overlay-sc').hidden`, { stayOut: false });
-    out.lap19 = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()).slice(1,3).join(' '))`);
-    await p.eval(`document.getElementById('btn-sc-stay').click()`);
-    await until(p, `${lapNow} === 21`);
-    out.lap20 = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()).slice(1,6).join(' '))`);
-    out.radio = await p.eval(txt('radio'));
+    if (query.includes('sc=')) await until(p, `!document.getElementById('overlay-sc').hidden`, { stayOut: false });
+    else await until(p, `${lapNow} === ${SC9_LAP}`);
+    out.lapAtSc = await p.eval(lapNow);
+    out.before = await p.eval(towerRows);
+    if (query.includes('sc=')) await p.eval(`document.getElementById('btn-sc-stay').click()`);
+    for (let lap = SC9_LAP; lap <= SC9_LAP + 2; lap++) {
+      await until(p, `${lapNow} === ${lap + 1}`);
+      const rows = await p.eval(towerRows);
+      out.pits[lap] = rows.filter((r) => r[5] === 'PIT').map((r) => r[1]);
+      if (lap === SC9_LAP) { out.after = rows; out.radio = await p.eval(txt('radio')); }
+    }
   });
   return out;
 }
 
-const [cls1, cls2, , , stay, boxed, hard, easy] = await Promise.all([
-  fullRace(), sameSeed(), pitAndCancel(), cliff(), scRun(9315, false), scRun(9316, true), rivalsSc(9317, 'hard'), rivalsSc(9318, 'easy'),
+// Eligibility (design §5 rule 2) from the tower's tyre column, e.g. "S7" → soft, age 7.
+function scEligible(rows) {
+  const byLetter = Object.fromEntries(Object.keys(params.compounds).map((c) => [c[0].toUpperCase(), c]));
+  return rows.filter((r) => !r[1].startsWith('►')).filter((r) => {
+    const compound = byLetter[r[2][0]];
+    return Number(r[2].slice(1)) >= Math.ceil(0.4 * params.compounds[compound].cliff_lap);
+  }).map((r) => r[1]);
+}
+
+function scRadioLine(name) {
+  const [, surname, team] = name.match(/^\S+ (\S+) \((\S+)\)$/);
+  return new RegExp(`${team} \\(${surname}\\) pitted: \\w+ → \\w+ \\(under SC\\)`);
+}
+
+const [cls1, cls2, , , stay, boxed, hard, easySc, easyNoSc] = await Promise.all([
+  fullRace(), sameSeed(), pitAndCancel(), cliff(), scRun(9315, false), scRun(9316, true),
+  pitWatch(9317, 'hard', `?seed=42&sc=${SC9_LAP}`), pitWatch(9318, 'easy', `?seed=42&sc=${SC9_LAP}`), pitWatch(9319, 'easy', '?seed=42'),
 ]);
 
 record('7 Safety car alert', stay.overlay.includes('~12s') && stay.overlay.includes('~23s') && /■ SAFETY CAR — \d laps left/.test(stay.flag) &&
@@ -211,8 +239,22 @@ const sec = (s) => { const [m, x] = s.trim().split(/\s/)[0].split(':'); return N
 const delta = sec(boxed.lap20) - sec(stay.lap20);
 record('8 Cheap stop under SC', Math.abs(delta - 12) < 0.5 && boxed.result.includes('stop under safety car on lap 20 saved ~11s'),
   `lap 20 boxed ${boxed.lap20.trim()} vs stayed ${stay.lap20.trim()}: +${delta.toFixed(3)} s; result line "${boxed.result.split('\n').find((l) => l.startsWith('YOUR RACE'))}"`);
-record('9 Rivals react to SC (vacuous at lap 20, see notes)', true,
-  `HARD lap-19 tower ${JSON.stringify(hard.lap19)} → lap-20 tower ${JSON.stringify(hard.lap20)}; EASY lap-20 tower ${JSON.stringify(easy.lap20)}`);
+{
+  const eligible = scEligible(hard.before);
+  const pitted = hard.pits[SC9_LAP];
+  const missingRadio = eligible.filter((n) => !scRadioLine(n).test(hard.radio));
+  record(`9a Rivals react to SC — HARD ?seed=42&sc=${SC9_LAP}`,
+    hard.lapAtSc === SC9_LAP && eligible.length >= 1 && eligible.every((n) => pitted.includes(n)) &&
+      pitted.every((n) => eligible.includes(n)) && missingRadio.length === 0,
+    `SC overlay on lap ${hard.lapAtSc}; tower before ${JSON.stringify(hard.before.map((r) => `${r[1]} ${r[2]}`))}; ` +
+    `eligible ${JSON.stringify(eligible)}; PIT tags after lap ${SC9_LAP} ${JSON.stringify(pitted)}; ` +
+    `radio "${hard.radio.split('\n').filter((l) => l.includes('under SC')).join(' / ')}"; missing radio ${JSON.stringify(missingRadio)}`);
+  const same = JSON.stringify(easySc.pits) === JSON.stringify(easyNoSc.pits);
+  record(`9b Rivals ignore SC — EASY ?seed=42&sc=${SC9_LAP} vs ?seed=42`,
+    easySc.lapAtSc === SC9_LAP && scEligible(easySc.before).length >= 1 && same && !/under SC/.test(easySc.radio),
+    `eligible-by-age on EASY ${JSON.stringify(scEligible(easySc.before))}; PIT tags laps ${SC9_LAP}–${SC9_LAP + 2} with SC ` +
+    `${JSON.stringify(easySc.pits)} vs without ${JSON.stringify(easyNoSc.pits)}`);
+}
 record('12 Same seed, same race', cls1 === cls2, cls1 === cls2 ? 'classification tables identical' : `${cls1}\n${cls2}`);
 
 console.log('\nSUMMARY');

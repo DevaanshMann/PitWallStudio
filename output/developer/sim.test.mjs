@@ -91,25 +91,33 @@ for (const w of worked) {
 }
 
 // 6. HARD: every SC-eligible rival boxes under a forced SC (design test 9).
-// Lap 20 is the design's URL; lap 12 is added because at lap 20 every rival is on fresh tyres.
-for (const scLap of [20, 12]) {
+// Lap 8 is the browser setup (task 11; the design's sc=20 has no eligible rival); lap 12 is the
+// review's example. Each case must have at least one eligible rival or it fails.
+for (const scLap of [8, 12]) {
   const race = Sim.createRace(params, { difficulty: 'hard', startCompound: 'medium', seed: 42, forcedScLap: scLap });
   while (race.lap < scLap - 1) Sim.stepLap(race);
   const eligible = race.cars.filter((c) => c.slot !== 0 &&
     c.age >= Math.ceil(Sim.DESIGN.scStopAgeFactor * params.compounds[c.compound].cliff_lap)).map((c) => c.slot);
   Sim.stepLap(race);
   const pitted = race.cars.filter((c) => c.pitThisLap).map((c) => c.slot);
-  check(`HARD: eligible rivals box under SC on lap ${scLap}`, eligible.every((s) => pitted.includes(s)) && pitted.every((s) => eligible.includes(s)),
+  check(`HARD: eligible rivals box under SC on lap ${scLap}`, eligible.length >= 1 &&
+    eligible.every((s) => pitted.includes(s)) && pitted.every((s) => eligible.includes(s)),
     `eligible [${eligible}] pitted [${pitted}]`);
 }
-// EASY: no rival reacts to the SC; any lap-12 stop must come from rule 4 or 5.
-{
-  const race = Sim.createRace(params, { difficulty: 'easy', startCompound: 'medium', seed: 42, forcedScLap: 12 });
+// EASY: no rival reacts to the SC; stops over the SC laps match the same seed without an SC.
+for (const scLap of [8, 12]) {
+  const race = Sim.createRace(params, { difficulty: 'easy', startCompound: 'medium', seed: 42, forcedScLap: scLap });
   const noSc = Sim.createRace(params, { difficulty: 'easy', startCompound: 'medium', seed: 42 });
-  while (race.lap < 12) { Sim.stepLap(race); Sim.stepLap(noSc); }
-  const a = race.cars.filter((c) => c.pitThisLap).map((c) => c.slot);
-  const b = noSc.cars.filter((c) => c.pitThisLap).map((c) => c.slot);
-  check('EASY: rivals ignore the SC', JSON.stringify(a) === JSON.stringify(b), `with SC [${a}] without [${b}]`);
+  const a = []; const b = [];
+  while (race.lap < scLap + params.sc_duration_laps - 1) {
+    Sim.stepLap(race); Sim.stepLap(noSc);
+    if (race.lap >= scLap) {
+      a.push(race.cars.filter((c) => c.pitThisLap).map((c) => c.slot));
+      b.push(noSc.cars.filter((c) => c.pitThisLap).map((c) => c.slot));
+    }
+  }
+  check(`EASY: rivals ignore the SC on laps ${scLap}–${race.lap}`, JSON.stringify(a) === JSON.stringify(b),
+    `with SC ${JSON.stringify(a)} without ${JSON.stringify(b)}`);
 }
 
 // 7. Score arithmetic (design §7).
