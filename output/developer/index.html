@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- Pit Wall — built from tasks/in-progress/04-developer-build-game.md,
+     output/game-designer/design-doc-v2.md §3 (screens) and output/race-engineer/model-spec-v3.md.
+     Runs from file:// with no network: params.js is generated from params.json by embed-params.sh. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pit Wall</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Screen A — Pre-race setup (design §3.1) -->
+  <section id="screen-setup" class="screen">
+    <header class="bar">
+      <h1>PIT WALL</h1>
+      <span class="muted">Port Aurelia Grand Prix · 6 cars</span>
+    </header>
+    <p class="intro">You are the strategist for <strong>HALCYON RACING</strong> — driver Theo Varga (#7)</p>
+
+    <div class="panel">
+      <h2>How to play (30 seconds)</h2>
+      <ol>
+        <li>Pick a starting tyre. Softs are fast but wear out; Hards last.</li>
+        <li>During the race press <strong>[BOX THIS LAP]</strong> to pit at the end of the lap.</li>
+        <li>Watch for the <strong>SAFETY CAR</strong>: pitting under it costs much less time.</li>
+      </ol>
+    </div>
+
+    <div class="panel">
+      <h2>Difficulty</h2>
+      <div class="radios" id="difficulty-radios">
+        <label title="Slower rivals, target P3"><input type="radio" name="difficulty" value="easy"> EASY</label>
+        <label title="Target P2"><input type="radio" name="difficulty" value="normal" checked> NORMAL</label>
+        <label title="Faster rivals, target P1, start last"><input type="radio" name="difficulty" value="hard"> HARD</label>
+      </div>
+      <p id="setup-target"></p>
+      <p id="setup-grid"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Starting tyre</h2>
+      <div class="tyre-cards" id="tyre-cards"></div>
+      <p id="setup-selected"></p>
+      <p id="setup-race-info"></p>
+      <p>Rule: you must use at least 2 different compounds (or be classified last)</p>
+    </div>
+
+    <footer class="bar">
+      <span id="setup-best"></span>
+      <button id="btn-start" class="primary" title="Start the race (you will see the lights-out screen first)">START RACE ▶</button>
+    </footer>
+  </section>
+
+  <!-- Screen B — Race view (design §3.2) -->
+  <section id="screen-race" class="screen" hidden>
+    <header class="race-top">
+      <div class="lap-row">
+        <span id="lap-counter" class="lap-counter"></span>
+        <div class="progress" title="Lap progress"><div id="lap-progress"></div></div>
+        <span id="flag-status" class="flag"></span>
+      </div>
+      <div class="controls">
+        <button id="btn-pause" title="Pause or resume (Space)">❚❚ PAUSE</button>
+        <button id="btn-normal" title="Normal speed (N)">▶ NORMAL</button>
+        <button id="btn-fast" title="Fast speed (F)">▶▶ FAST</button>
+        <span class="spacer"></span>
+        <button id="btn-abandon" title="Abandon this race">ABANDON ✕</button>
+      </div>
+    </header>
+
+    <div class="race-main">
+      <div class="panel tower-panel">
+        <h2>Timing tower</h2>
+        <table class="tower">
+          <thead><tr><th>P</th><th>Driver (Team)</th><th>Tyre</th><th>Stops</th><th>Gap</th><th></th></tr></thead>
+          <tbody id="tower-body"></tbody>
+        </table>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <h2>Your car — #7 Theo Varga</h2>
+          <dl class="car-panel">
+            <dt>Position</dt><dd id="car-position"></dd>
+            <dt>Tyre</dt><dd id="car-tyre"></dd>
+            <dt>Wear</dt><dd><div class="wear" title="Tyre wear: green ok, amber cliff close, red past the cliff"><div id="wear-fill"></div></div><div id="wear-text"></div></dd>
+            <dt>Last lap</dt><dd id="car-last-lap"></dd>
+            <dt>Fuel</dt><dd id="car-fuel"></dd>
+            <dt>Gap</dt><dd id="car-gaps"></dd>
+            <dt>Stops</dt><dd id="car-stops"></dd>
+          </dl>
+          <p id="rule-badge" class="rule-badge">⚠ 2-compound rule not yet met</p>
+        </div>
+
+        <div class="panel">
+          <h2>Pit call</h2>
+          <div class="next-tyre">Next tyre: <span id="next-tyre-buttons"></span></div>
+          <p id="rejoin"></p>
+          <button id="btn-box" class="box" title="Pit at the end of this lap (B)">BOX THIS LAP</button>
+          <div id="box-armed" hidden>
+            <span class="armed">BOX ARMED ✔</span>
+            <button id="btn-cancel-box" title="Cancel the pit call (B)">CANCEL BOX</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Radio</h2>
+      <ul id="radio" class="radio"></ul>
+    </div>
+
+    <!-- Overlays (design §3.3) -->
+    <div id="overlay-lights" class="overlay" hidden>
+      <div class="overlay-box">
+        <h2>LIGHTS OUT ON YOUR CALL</h2>
+        <p id="lights-info"></p>
+        <p>Tip: press B or click BOX THIS LAP to pit</p>
+        <button id="btn-go" class="primary" title="Start the race (Space)">▶ GO</button>
+      </div>
+    </div>
+    <div id="overlay-sc" class="overlay" hidden>
+      <div class="overlay-box sc">
+        <h2 id="sc-title"></h2>
+        <p id="sc-loss"></p>
+        <p id="sc-length"></p>
+        <p id="sc-rejoin"></p>
+        <div class="overlay-buttons">
+          <button id="btn-sc-box" class="primary" title="Pit on this safety-car lap and resume">BOX + RESUME</button>
+          <button id="btn-sc-stay" title="Stay out and resume">STAY OUT + RESUME</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen C — Result (design §3.4) -->
+  <section id="screen-result" class="screen" hidden>
+    <header class="result-head">
+      <h1 id="result-banner"></h1>
+      <p id="result-sub" class="muted"></p>
+    </header>
+    <div class="panel">
+      <h2>Classification</h2>
+      <table class="classification">
+        <thead><tr><th>P</th><th>Driver (Team)</th><th>Total time</th><th>Gap</th><th>Stops</th><th>Strategy</th><th></th></tr></thead>
+        <tbody id="result-body"></tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h2>Score</h2>
+      <table class="score"><tbody id="score-body"></tbody></table>
+    </div>
+    <div class="panel">
+      <p id="your-race"></p>
+      <div class="overlay-buttons">
+        <button id="btn-again" class="primary" title="Same difficulty and tyre, new random seed">RACE AGAIN ↻</button>
+        <button id="btn-setup" title="Back to the setup screen">CHANGE SETUP</button>
+      </div>
+    </div>
+  </section>
+
+  <script src="params.js"></script>
+  <script src="sim.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

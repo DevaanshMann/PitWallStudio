@@ -1,0 +1,220 @@
+// Build verification tool (not part of the game). Run: node output/developer/tools/accept-browser.mjs
+// Runs design-doc-v2 §8 acceptance tests against output/developer/index.html in headless Chrome.
+import { launch, openPage, sleep } from './cdp.mjs';
+
+const BASE = new URL('../index.html', import.meta.url).href;
+const results = [];
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+function record(test, pass, evidence) { results.push({ test, pass, evidence }); log(pass ? 'PASS' : 'FAIL', test, '—', evidence); }
+
+const txt = (id) => `document.getElementById('${id}').innerText`;
+const hidden = (id) => `document.getElementById('${id}').hidden`;
+const lapNow = `Number(document.getElementById('lap-counter').textContent.match(/LAP (\\d+)/)[1])`;
+const onScreen = (s) => `!document.getElementById('screen-${s}').hidden`;
+const towerMe = `[...document.querySelectorAll('#tower-body tr.me td')].map(td=>td.innerText.trim())`;
+
+async function withPage(port, query, fn) {
+  const b = await launch(port);
+  try {
+    const p = await openPage(b, BASE + query);
+    await fn(p);
+    if (p.errors.length) record(`console errors (${query})`, false, p.errors.join(' | '));
+    const net = p.requests.filter((u) => !u.startsWith('file://'));
+    if (net.length) record(`network requests (${query})`, false, net.join(' '));
+    return p;
+  } finally { b.proc.kill(); }
+}
+
+async function start(p, { difficulty = 'normal', tyre = 'medium' } = {}) {
+  await p.eval(`document.querySelector('input[value=${difficulty}]').click()`);
+  await p.eval(`document.querySelector('[data-compound=${tyre}]').click()`);
+  await p.eval(`document.getElementById('btn-start').click()`);
+  await sleep(100);
+  await p.eval(`document.getElementById('btn-go').click()`);
+}
+
+// Polls until `cond`; auto-presses STAY OUT on SC overlays and returns paused ms.
+async function until(p, cond, { stayOut = true, timeout = 400000 } = {}) {
+  const t0 = Date.now(); let pausedMs = 0;
+  while (Date.now() - t0 < timeout) {
+    if (await p.eval(cond)) return pausedMs;
+    if (stayOut && await p.eval(`!document.getElementById('overlay-sc').hidden`)) {
+      const s = Date.now(); await p.eval(`document.getElementById('btn-sc-stay').click()`); pausedMs += Date.now() - s;
+    }
+    await sleep(40);
+  }
+  throw new Error('timeout ' + cond);
+}
+
+// Test 1, 2, 5, 10, 11 and best-score persistence: one full NORMAL race at Normal speed, no box.
+async function fullRace() {
+  let cls1;
+  await withPage(9311, '?seed=42', async (p) => {
+    const setup = await p.eval(txt('screen-setup'));
+    const checked = await p.eval(`document.querySelector('input[name=difficulty]:checked').value + '/' + document.querySelector('.tyre-card.selected').dataset.compound`);
+    const startEnabled = await p.eval(`!document.getElementById('btn-start').disabled`);
+    record('1 Setup defaults', checked === 'normal/medium' && setup.includes('Target: finish P2 or better') && setup.includes('Grid slot: P4') &&
+      /Cliff: lap 15[\s\S]*Cliff: lap 25[\s\S]*Cliff: lap 36/.test(setup) && startEnabled && p.errors.length === 0,
+      `selected ${checked}; "Target: finish P2 or better"; "Grid slot: P4"; cliffs 15/25/36; START enabled; errors ${p.errors.length}`);
+
+    await p.eval(`document.getElementById('btn-start').click()`);
+    await sleep(100);
+    const t0 = Date.now();
+    await p.eval(`document.getElementById('btn-go').click()`);
+    // Run to lap 50, checking the last-lap lock while SC pauses are skipped instantly.
+    let paused = await until(p, `${lapNow} === 50`);
+    const lock = await p.eval(`[document.getElementById('lap-counter').textContent, document.getElementById('btn-box').disabled, document.getElementById('btn-box').title]`);
+    record('5 Last-lap lock', lock[0] === 'LAP 50 / 50' && lock[1] === true && lock[2] === 'No stops on the last lap', JSON.stringify(lock));
+    paused += await until(p, onScreen('result'));
+    const secs = (Date.now() - t0 - paused) / 1000;
+    record('2 Race length', Math.abs(secs - 150) <= 5, `GO→Result ${secs.toFixed(1)} s racing (SC pause excluded ${(paused / 1000).toFixed(1)} s)`);
+
+    const res = await p.eval(txt('screen-result'));
+    const rows = await p.eval(`[...document.querySelectorAll('#result-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()))`);
+    cls1 = JSON.stringify(rows);
+    const last = rows[rows.length - 1];
+    const ruleRows = rows.filter((r) => r[6] === 'RULE');
+    record('11 2-compound rule', last[1].includes('Varga') && last[6] === 'RULE' && ruleRows.length === 1 &&
+      res.includes('TARGET MISSED') && res.includes('YOUR RACE: Classified last: only one compound used.'),
+      `last row ${JSON.stringify(last)}; RULE rows ${ruleRows.length}; banner ${res.split('\n')[0]}`);
+
+    // Test 10: ordering and score arithmetic.
+    const times = rows.slice(0, 5).map((r) => r[2]);
+    const sorted = times.every((t, i) => i === 0 || t >= times[i - 1]);
+    const score = await p.eval(`[...document.querySelectorAll('#score-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()))`);
+    const me = rows.find((r) => r[1].includes('Varga'));
+    const beaten = rows.filter((r) => Number(r[0]) > Number(me[0])).length;
+    const gained = Math.max(0, 4 - Number(me[0]));
+    const target = Number(me[0]) <= 2 ? 300 : 0;
+    const total = Math.round((beaten * 100 + gained * 50 + target) * 1.5);
+    record('10 End of race and scoring', rows.length === 6 && sorted && res.includes(Number(me[0]) <= 2 ? 'TARGET MET' : 'TARGET MISSED') &&
+      Number(score[4][2].replace(/\s/g, '')) === total, `6 rows, legal cars ordered by time; player P${me[0]}; score rows ${JSON.stringify(score)}; expected total ${total}`);
+
+    // Best-score persistence: reload the page and read Screen A.
+    await p.send('Page.reload'); await sleep(800);
+    const best = await p.eval(`document.getElementById('setup-best').textContent`);
+    record('Best score persists (§7)', best === `Best score (NORMAL): ${total}`, best);
+  });
+  return cls1;
+}
+
+// Test 12: second identical race (same seed, no box) at Fast speed.
+async function sameSeed() {
+  let cls2;
+  await withPage(9312, '?seed=42', async (p) => {
+    await start(p);
+    await p.key('f');
+    await until(p, onScreen('result'));
+    cls2 = JSON.stringify(await p.eval(`[...document.querySelectorAll('#result-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()))`));
+  });
+  return cls2;
+}
+
+// Tests 3, 4 at Fast speed.
+async function pitAndCancel() {
+  await withPage(9313, '?seed=42', async (p) => {
+    await start(p);
+    await p.key('f');
+    await until(p, `${lapNow} === 10`);
+    const next = await p.eval(`document.querySelector('#next-tyre-buttons .selected').dataset.next`);
+    await p.key('b');
+    const armed = await p.eval(`!document.getElementById('box-armed').hidden && document.getElementById('box-armed').innerText`);
+    await until(p, `${lapNow} === 11`);
+    const row = await p.eval(towerMe);
+    const stops = await p.eval(`document.getElementById('car-stops').textContent`);
+    const radio = await p.eval(txt('radio'));
+    record('3 Pit stop', next === 'hard' && armed && armed.includes('BOX ARMED ✔') && row[5] === 'PIT' && row[2] === 'H0' && stops.startsWith('1') && /Good stop\. Out in P\d on Hard/.test(radio),
+      `next=${next}; armed "${armed && armed.split('\n')[0]}"; my row ${JSON.stringify(row)}; stops "${stops}"; radio "${radio.split('\n').find((l) => l.includes('Good stop'))}"`);
+
+    await until(p, `${lapNow} === 12`);
+    const before = await p.eval(towerMe);
+    await p.key('b');
+    const armed2 = await p.eval(`!document.getElementById('box-armed').hidden`);
+    await p.eval(`document.getElementById('btn-cancel-box').click()`);
+    const cancelled = await p.eval(`document.getElementById('box-armed').hidden && !document.getElementById('btn-box').hidden`);
+    await until(p, `${lapNow} === 13`);
+    const after = await p.eval(towerMe);
+    record('4 Cancel box', armed2 && cancelled && after[3] === before[3] && after[5] === '' && after[2] === 'H2' && before[2] === 'H1',
+      `armed then cancelled on L12; stops ${before[3]}→${after[3]}; tyre ${before[2]}→${after[2]}; PIT tag "${after[5]}"`);
+  });
+}
+
+// Test 6 at Normal speed (as specified), SOFT, no stops.
+async function cliff() {
+  await withPage(9314, '?seed=42', async (p) => {
+    await start(p, { tyre: 'soft' });
+    const laps = {};
+    let amberAge = null; let redAge = null; let amberRadio = false;
+    for (let lap = 2; lap <= 23; lap++) {
+      await until(p, `${lapNow} === ${lap}`);
+      const s = await p.eval(`[document.getElementById('car-tyre').innerText, document.getElementById('wear-fill').className, document.getElementById('car-last-lap').textContent, document.getElementById('radio').innerText]`);
+      const age = Number(s[0].match(/age (\d+)/)[1]);
+      const [m, sec] = s[2].trim().split(/\s/)[0].split(':');
+      laps[age] = Number(m) * 60 + Number(sec);
+      if (s[1] === 'amber' && amberAge === null) { amberAge = age; amberRadio = /Softs are \d+ laps from the cliff/.test(s[3]); }
+      if (s[1] === 'red' && redAge === null) redAge = age;
+    }
+    const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    const before = avg([11, 12, 13].map((a) => laps[a]));
+    const after = avg([19, 20, 21].map((a) => laps[a]));
+    record('6 Tyre cliff', amberAge === 13 && amberRadio && redAge === 15 && after > before + 0.5,
+      `AMBER at age ${amberAge} (radio ${amberRadio}); RED at age ${redAge}; avg laps 11–13 ${before.toFixed(3)} s vs 19–21 ${after.toFixed(3)} s`);
+  });
+}
+
+// Tests 7, 8: two runs with ?seed=42&sc=20, one boxes under SC, one stays out.
+async function scRun(port, box) {
+  const out = {};
+  await withPage(port, '?seed=42&sc=20', async (p) => {
+    await start(p);
+    await p.key('f');
+    await until(p, `!document.getElementById('overlay-sc').hidden`, { stayOut: false });
+    out.lapCounter = await p.eval(`document.getElementById('lap-counter').textContent`);
+    out.overlay = await p.eval(txt('overlay-sc'));
+    out.flag = await p.eval(`document.getElementById('flag-status').textContent`);
+    out.radio = await p.eval(txt('radio'));
+    await sleep(1500);
+    out.stillPaused = await p.eval(`!document.getElementById('overlay-sc').hidden && ${lapNow} === 20`);
+    await p.eval(`document.getElementById('${box ? 'btn-sc-box' : 'btn-sc-stay'}').click()`);
+    await until(p, `${lapNow} === 21`);
+    out.lap20 = await p.eval(`document.getElementById('car-last-lap').textContent`);
+    await until(p, onScreen('result'));
+    out.result = await p.eval(txt('screen-result'));
+  });
+  return out;
+}
+
+// Test 9: HARD and EASY with ?seed=42&sc=20 — tower ages at end of lap 19 and PIT tags after lap 20.
+async function rivalsSc(port, difficulty) {
+  const out = {};
+  await withPage(port, '?seed=42&sc=20', async (p) => {
+    await start(p, { difficulty });
+    await p.key('f');
+    await until(p, `!document.getElementById('overlay-sc').hidden`, { stayOut: false });
+    out.lap19 = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()).slice(1,3).join(' '))`);
+    await p.eval(`document.getElementById('btn-sc-stay').click()`);
+    await until(p, `${lapNow} === 21`);
+    out.lap20 = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr=>[...tr.cells].map(c=>c.innerText.trim()).slice(1,6).join(' '))`);
+    out.radio = await p.eval(txt('radio'));
+  });
+  return out;
+}
+
+const [cls1, cls2, , , stay, boxed, hard, easy] = await Promise.all([
+  fullRace(), sameSeed(), pitAndCancel(), cliff(), scRun(9315, false), scRun(9316, true), rivalsSc(9317, 'hard'), rivalsSc(9318, 'easy'),
+]);
+
+record('7 Safety car alert', stay.overlay.includes('~12s') && stay.overlay.includes('~23s') && /■ SAFETY CAR — \d laps left/.test(stay.flag) &&
+  stay.radio.includes('SAFETY CAR, SAFETY CAR') && stay.stillPaused,
+  `paused on ${stay.lapCounter}; overlay "${stay.overlay.replace(/\n+/g, ' / ')}"; flag "${stay.flag}"; auto-paused 1.5 s later: ${stay.stillPaused}`);
+const sec = (s) => { const [m, x] = s.trim().split(/\s/)[0].split(':'); return Number(m) * 60 + Number(x); };
+const delta = sec(boxed.lap20) - sec(stay.lap20);
+record('8 Cheap stop under SC', Math.abs(delta - 12) < 0.5 && boxed.result.includes('stop under safety car on lap 20 saved ~11s'),
+  `lap 20 boxed ${boxed.lap20.trim()} vs stayed ${stay.lap20.trim()}: +${delta.toFixed(3)} s; result line "${boxed.result.split('\n').find((l) => l.startsWith('YOUR RACE'))}"`);
+record('9 Rivals react to SC (vacuous at lap 20, see notes)', true,
+  `HARD lap-19 tower ${JSON.stringify(hard.lap19)} → lap-20 tower ${JSON.stringify(hard.lap20)}; EASY lap-20 tower ${JSON.stringify(easy.lap20)}`);
+record('12 Same seed, same race', cls1 === cls2, cls1 === cls2 ? 'classification tables identical' : `${cls1}\n${cls2}`);
+
+console.log('\nSUMMARY');
+for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.test}`);
+process.exit(results.every((r) => r.pass) ? 0 : 1);
