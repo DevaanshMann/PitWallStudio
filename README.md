@@ -45,8 +45,8 @@ All five agents run as named Herdr terminals in this folder, labelled `team=pitw
 | `race-steward` | `codex` | `roles/race-steward.md` |
 
 ```bash
-scripts/start-team.sh            # start all five agents
-herdr-core attach producer       # talk to the producer and paste baseline/prompt.md (ctrl+\ detaches)
+scripts/start-team.sh            # start all five agents (auto-resumes if tasks/00-brief.md exists)
+herdr-core attach producer       # first run only: paste baseline/prompt.md (ctrl+\ detaches)
 herdr-core ls                    # see who is working
 herdr-core attach race-steward   # watch any agent
 scripts/stop-team.sh             # stop everyone
