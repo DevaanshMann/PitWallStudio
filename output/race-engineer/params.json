@@ -1,0 +1,21 @@
+{
+  "race_laps": 50,
+  "base_lap_s": 90.0,
+  "fuel_start_kg": 100.0,
+  "fuel_burn_kg_per_lap": 1.7,
+  "fuel_effect_s_per_kg": 0.03,
+  "pit_loss_s": 23.0,
+  "sc_pit_loss_s": 12.0,
+  "sc_trigger_prob_per_lap": 0.025,
+  "sc_duration_laps": 3,
+  "sc_lap_multiplier": 1.22,
+  "car_pace_offset_range_s": 0.8,
+  "lap_noise_range_s": 0.25,
+  "traffic_gap_laps": 1.0,
+  "traffic_penalty_s_per_lap": 0.35,
+  "compounds": {
+    "soft": { "pace_offset_s": -0.8, "wear_s_per_age_lap": 0.075, "cliff_lap": 15, "cliff_extra_s_per_lap_squared": 0.035, "stint_life_laps": 20 },
+    "medium": { "pace_offset_s": 0.0, "wear_s_per_age_lap": 0.045, "cliff_lap": 25, "cliff_extra_s_per_lap_squared": 0.025, "stint_life_laps": 32 },
+    "hard": { "pace_offset_s": 0.7, "wear_s_per_age_lap": 0.028, "cliff_lap": 36, "cliff_extra_s_per_lap_squared": 0.020, "stint_life_laps": 42 }
+  }
+}
