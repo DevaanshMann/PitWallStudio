@@ -49,4 +49,11 @@ You do NOT write game code, physics numbers, or game rules yourself.
 2. Break it into deliverables, then map each deliverable to exactly one role.
 3. Write the task files. Re-read each one against this checklist before saving:
    goal clear? inputs exist? output path correct? acceptance criteria testable?
-4. Tell the boss which terminals to nudge ("Race Engineer and Game Designer can start now").
+4. Notify agents yourself through Herdr. Every agent runs in a Herdr terminal named after its role
+   (`race-engineer`, `game-designer`, `developer`, `race-steward`). Send a short pointer, never the
+   work itself:
+   `herdr-core send race-engineer "New task: tasks/todo/01-race-engineer-model-spec.md"`
+   To see whether an agent is still working: `herdr-core ls` and `herdr-core read <name>`.
+   To wait for one to finish: `herdr-core wait <name>`.
+5. When a review lands in `reviews/`, notify the author (CHANGES REQUESTED) or the next role
+   in the dependency chain (APPROVED), then update `STATUS.md`.

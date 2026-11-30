@@ -33,16 +33,27 @@ Boss ──brief──▶ Producer ──task files──▶ tasks/todo/
 Task files move `tasks/todo/` → `in-progress/` → `done/`. Agents read each other's files
 directly, so no work is copied between agents by hand.
 
-## Herdr workspace layout
-One workspace with five terminals, each opened in this folder:
+## Herdr workspace
+All five agents run as named Herdr terminals in this folder, labelled `team=pitwall`:
 
-| Terminal | Command | First message |
+| Terminal | Tool | Role file |
 |---|---|---|
-| `producer` | `claude` | "Read AGENTS.md and roles/producer.md. Here is the brief:" + `baseline/prompt.md` |
-| `race-engineer` | `codex` | "Read AGENTS.md and roles/race-engineer.md, then pick up your task." |
-| `game-designer` | `claude` | "Read AGENTS.md and roles/game-designer.md, then pick up your task." |
-| `developer` | `claude` | "Read AGENTS.md and roles/developer.md, then wait for task 04." |
-| `race-steward` | `codex` | "Read AGENTS.md and roles/race-steward.md, then pick up your review task." |
+| `producer` | `claude` | `roles/producer.md` |
+| `race-engineer` | `codex` | `roles/race-engineer.md` |
+| `game-designer` | `claude` | `roles/game-designer.md` |
+| `developer` | `claude` | `roles/developer.md` |
+| `race-steward` | `codex` | `roles/race-steward.md` |
+
+```bash
+scripts/start-team.sh            # start all five agents
+herdr-core attach producer       # talk to the producer and paste baseline/prompt.md (ctrl+\ detaches)
+herdr-core ls                    # see who is working
+herdr-core attach race-steward   # watch any agent
+scripts/stop-team.sh             # stop everyone
+```
+Handoff is automatic: the producer writes task files and pings each agent with
+`herdr-core send <name> "New task: ..."`, and agents ping the producer when they finish.
+You only ever talk to the producer.
 
 ## Prompt-engineering techniques used
 - **Role prompting:** each role file defines a persona along with what the agent must not do.

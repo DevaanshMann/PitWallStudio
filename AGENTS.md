@@ -22,6 +22,9 @@ your own role file in `roles/` before doing anything.
    Move your task file (`git mv` or `mv`) when you start and when you finish.
 7. Task files are named `NN-<role>-<slug>.md` and must contain:
    Goal, Inputs, Expected output path, Acceptance criteria, Status, Blockers.
+7b. When you move a task to `tasks/done/`, tell the producer in one line through Herdr:
+   `herdr-core send producer "Done: tasks/done/<file> -> <output path>"`.
+   Only the producer messages other agents; agents never message each other directly.
 8. Deliverables go in `output/<role>/`. Never overwrite another role's folder.
 9. Reviews go in `reviews/` as `NN-review-<target>-vK.md` with a verdict:
    `APPROVED` or `CHANGES REQUESTED` + a numbered list of concrete fixes.
