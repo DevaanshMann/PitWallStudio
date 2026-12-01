@@ -1,6 +1,6 @@
 # Studio status (maintained by the Producer)
 
-_Last updated: 2026-11-30, ALL TASKS DONE. Final specs and build APPROVED._
+_Last updated: 2026-11-30, briefs #1 and #2 DONE. All final reviews APPROVED._
 
 | Task | Owner | State | Latest review |
 |---|---|---|---|
@@ -20,3 +20,18 @@ _Last updated: 2026-11-30, ALL TASKS DONE. Final specs and build APPROVED._
 
 **Approved set:** model `output/race-engineer/model-spec-v3.md` + `params-v2.json` ·
 design `output/game-designer/design-doc-v2.md` · game `output/developer/index.html`
+
+## Brief #2: broadcast race screen (`tasks/00b-brief-broadcast-upgrade.md`)
+
+| Task | Owner | State | Latest review |
+|---|---|---|---|
+| 13-race-engineer-track-mapping | race-engineer | done | 15-review-race-engineer-v1: **APPROVED** |
+| 14-game-designer-broadcast-design | game-designer | done | 15-review-game-designer-v1: CHANGES REQUESTED (names only) |
+| 15-race-steward-review-broadcast-specs | race-steward | done | — |
+| 18-game-designer-revise-broadcast-v2 | game-designer | done | 19-review-game-designer-v2: **APPROVED** |
+| 19-race-steward-review-broadcast-design-v2 | race-steward | done | — |
+| 16-developer-build-broadcast | developer | done (704c096) | 17-review-developer-v1: **APPROVED** |
+| 17-race-steward-review-broadcast-build | race-steward | done | — |
+
+**Brief #2 approved set:** mapping `output/race-engineer/track-mapping.md` · design
+`output/game-designer/design-doc-v4.md` · build `output/developer/` at `704c096`
