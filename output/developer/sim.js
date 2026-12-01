@@ -95,6 +95,7 @@
         stints: [{ compound, laps: 0, pastCliff: 0 }],
         lastLap: null,
         prevLap: null,
+        lapTimes: [], // display-only history of completed lap times (track-mapping.md fastest lap)
         pitThisLap: false,
         pitLaps: [],
         scPitLaps: [],
@@ -234,6 +235,7 @@
 
       car.prevLap = car.lastLap;
       car.lastLap = lapTime;
+      car.lapTimes.push(lapTime);
       car.cum += lapTime;
       const stint = car.stints[car.stints.length - 1];
       stint.laps += 1;

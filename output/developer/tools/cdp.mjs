@@ -8,17 +8,28 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launch(port) {
+  // A browser left on this port (e.g. from an aborted run) would be reused with its old profile.
+  try {
+    await fetch(`http://127.0.0.1:${port}/json/version`);
+    throw new Error(`port ${port} is already in use by another browser`);
+  } catch (e) {
+    if (e.message.includes('already in use')) throw e;
+  }
   const dir = mkdtempSync(join(process.env.SCRATCH || tmpdir(), 'chrome-'));
   const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`,
-    '--no-first-run', '--no-default-browser-check', '--window-size=1400,1000', '--allow-file-access-from-files=false', 'about:blank'], { stdio: 'ignore' });
+    '--no-first-run', '--no-default-browser-check', '--window-size=1500,1100', '--mute-audio', '--allow-file-access-from-files=false', 'about:blank'], { stdio: 'ignore', detached: true });
   for (let i = 0; i < 50; i++) {
     try { const r = await fetch(`http://127.0.0.1:${port}/json/version`); if (r.ok) break; } catch {}
     await sleep(200);
   }
-  return { proc, port };
+  // kill() ends the whole process group (browser, GPU and renderer helpers).
+  const kill = () => { try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { /* already gone */ } };
+  process.on('exit', kill);
+  return { proc: { kill }, port };
 }
 
-export async function openPage(browser, url) {
+// opts: { initScripts: [source], reducedMotion: bool }
+export async function openPage(browser, url, opts = {}) {
   const r = await fetch(`http://127.0.0.1:${browser.port}/json/new?about:blank`, { method: 'PUT' });
   const target = await r.json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -41,7 +52,7 @@ export async function openPage(browser, url) {
     return r.result.result.value;
   };
   page.key = async (key) => {
-    const code = key === ' ' ? 'Space' : `Key${key.toUpperCase()}`;
+    const code = key === ' ' ? 'Space' : /\d/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`;
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text: key });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code });
   };
@@ -51,7 +62,15 @@ export async function openPage(browser, url) {
     while (Date.now() - t0 < timeoutMs) { const v = await page.eval(expr); if (v) return v; await sleep(stepMs); }
     throw new Error(`timeout waiting for ${expr}`);
   };
+  // Trusted mouse click at the centre of the first element matching `selector`.
+  page.clickEl = async (selector) => {
+    const r = await page.eval(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r[0], y: r[1], button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0], y: r[1], button: 'left', clickCount: 1 });
+  };
   await page.send('Runtime.enable'); await page.send('Log.enable'); await page.send('Network.enable'); await page.send('Page.enable');
+  for (const source of opts.initScripts || []) await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
+  if (opts.reducedMotion) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.send('Page.navigate', { url });
   await sleep(800);
   return page;

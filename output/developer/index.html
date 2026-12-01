@@ -1,7 +1,8 @@
 <!doctype html>
-<!-- Pit Wall — built from tasks/in-progress/04-developer-build-game.md,
-     output/game-designer/design-doc-v2.md §3 (screens) and output/race-engineer/model-spec-v3.md.
-     Runs from file:// with no network: params.js is generated from params.json by embed-params.sh. -->
+<!-- Pit Wall — built from tasks/in-progress/16-developer-build-broadcast.md,
+     output/game-designer/design-doc-v4.md §3 (screens, broadcast race view) and
+     output/race-engineer/track-mapping.md. Runs from file:// with no network:
+     params.js is generated from params.json by embed-params.sh. No image or audio files. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -47,14 +48,21 @@
       <p>Rule: you must use at least 2 different compounds (or be classified last)</p>
     </div>
 
+    <div class="panel sound-row">
+      Sound:
+      <button id="setup-sound" class="sound-toggle" aria-pressed="true"></button>
+      <button id="setup-voice" class="voice-toggle" aria-pressed="true"></button>
+      <span class="muted">— audio starts after your first click.</span>
+    </div>
+
     <footer class="bar">
       <span id="setup-best"></span>
       <button id="btn-start" class="primary" title="Start the race (you will see the lights-out screen first)">START RACE ▶</button>
     </footer>
   </section>
 
-  <!-- Screen B — Race view (design §3.2) -->
-  <section id="screen-race" class="screen" hidden>
+  <!-- Screen B — Race view, broadcast layout (design §3.2) -->
+  <section id="screen-race" class="screen wide" hidden>
     <header class="race-top">
       <div class="lap-row">
         <span id="lap-counter" class="lap-counter"></span>
@@ -66,22 +74,39 @@
         <button id="btn-normal" title="Normal speed (N)">▶ NORMAL</button>
         <button id="btn-fast" title="Fast speed (F)">▶▶ FAST</button>
         <span class="spacer"></span>
+        <button id="btn-sound" class="sound-toggle" aria-pressed="true"></button>
+        <button id="btn-voice" class="voice-toggle" aria-pressed="true"></button>
         <button id="btn-abandon" title="Abandon this race">ABANDON ✕</button>
       </div>
     </header>
 
-    <div class="race-main">
+    <div class="broadcast">
       <div class="panel tower-panel">
-        <h2>Timing tower</h2>
+        <div class="tower-head">
+          <h2>Timing tower</h2>
+          <div class="seg" role="group" aria-label="Interval or gap to leader">
+            <button id="btn-int" aria-pressed="true" title="Interval to the car ahead (G)">INT</button>
+            <button id="btn-gap" aria-pressed="false" title="Gap to the leader (G)">GAP</button>
+          </div>
+        </div>
         <table class="tower">
-          <thead><tr><th>P</th><th>Driver (Team)</th><th>Tyre</th><th>Stops</th><th>Gap</th><th></th></tr></thead>
+          <thead><tr><th>Δ</th><th>P</th><th></th><th>Driver</th><th>Tyre</th><th>Stops</th><th id="tower-mode-head">INT</th><th></th></tr></thead>
           <tbody id="tower-body"></tbody>
         </table>
       </div>
 
+      <div class="panel map-panel">
+        <h2>Track map — Port Aurelia</h2>
+        <div id="map" class="map"></div>
+        <div id="popup" class="popup" aria-live="polite">
+          <div class="popup-accent"></div>
+          <div class="popup-text"><strong id="popup-line1"></strong><span id="popup-line2"></span></div>
+        </div>
+      </div>
+
       <div class="side">
         <div class="panel">
-          <h2>Your car — #7 Theo Varga</h2>
+          <h2>Your car — #7 T. Varga</h2>
           <dl class="car-panel">
             <dt>Position</dt><dd id="car-position"></dd>
             <dt>Tyre</dt><dd id="car-tyre"></dd>
@@ -107,8 +132,16 @@
       </div>
     </div>
 
-    <div class="panel">
-      <h2>Radio</h2>
+    <!-- Radio card (design §3.9) -->
+    <div class="panel radio-card">
+      <div class="radio-head">
+        <h2>Radio</h2>
+        <span id="radio-speaker" class="speaker"></span>
+        <div id="wave" class="wave" aria-hidden="true"></div>
+        <span id="radio-live" class="live" hidden>● LIVE</span>
+        <span id="radio-headline" class="headline"></span>
+        <span id="radio-headline-lap" class="muted"></span>
+      </div>
       <ul id="radio" class="radio"></ul>
     </div>
 
@@ -163,6 +196,10 @@
 
   <script src="params.js"></script>
   <script src="sim.js"></script>
+  <script src="mapping.js"></script>
+  <script src="broadcast.js"></script>
+  <script src="audio.js"></script>
+  <script src="map.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

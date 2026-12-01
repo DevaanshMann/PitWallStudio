@@ -1,17 +1,17 @@
-22:06:59 PASS 1 Setup defaults — selected normal/medium; "Target: finish P2 or better"; "Grid slot: P4"; cliffs 15/25/36; START enabled; errors 0
-22:07:25 PASS 3 Pit stop — next=hard; armed "BOX ARMED ✔"; my row ["6","► T. Varga (Halcyon)","H0","1","+38.9","PIT"]; stops "1   Compounds used: M, H"; radio "L10Engineer: Good stop. Out in P6 on Hard."
-22:07:29 PASS 4 Cancel box — armed then cancelled on L12; stops 1→1; tyre H1→H2; PIT tag ""
-22:08:07 PASS 6 Tyre cliff — AMBER at age 13 (radio true); RED at age 15; avg laps 11–13 92.534 s vs 19–21 93.478 s
-22:09:28 PASS 5 Last-lap lock — ["LAP 50 / 50",true,"No stops on the last lap"]
-22:09:31 PASS 2 Race length — GO→Result 151.4 s racing (SC pause excluded 0.0 s)
-22:09:31 PASS 11 2-compound rule — last row ["6","► T. Varga (Halcyon)","1:20:49.1","+173.1","0","M50","RULE"]; RULE rows 1; banner TARGET MISSED — P6
-22:09:31 PASS 10 End of race and scoring — 6 rows, legal cars ordered by time; player P6; score rows [["Cars beaten","0 × 100","0"],["Positions gained","+0 × 50","0"],["Target met","","0"],["Subtotal","","0"],["Difficulty ×1.5 (NORMAL)","NEW BEST!","0"]]; expected total 0
-22:09:32 PASS Best score persists (§7) — Best score (NORMAL): 0
-22:09:32 PASS 7 Safety car alert — paused on LAP 20 / 50; overlay "■ SAFETY CAR DEPLOYED — LAP 20 / Pit loss this lap ~12s instead of ~23s / SC out for 3 laps. / Rejoin if you box: ~P4 / BOX + RESUME / STAY OUT + RESUME"; flag "■ SAFETY CAR — 3 laps left"; auto-paused 1.5 s later: true
-22:09:32 PASS 8 Cheap stop under SC — lap 20 boxed 2:05.184  (+31.89) vs stayed 1:53.184  (+19.89): +12.000 s; result line "YOUR RACE: Your stop under safety car on lap 20 saved ~11s."
-22:09:32 PASS 9a Rivals react to SC — HARD ?seed=42&sc=8 — SC overlay on lap 8; tower before ["L. Okafor (Vireo) S7","I. Moreau (Talon) S7","R. Hollander (Ardent) S7","M. Delacroix (Kestrel) M7","S. Brandt (Corvid) M7","► T. Varga (Halcyon) M7"]; eligible ["L. Okafor (Vireo)","I. Moreau (Talon)","R. Hollander (Ardent)"]; PIT tags after lap 8 ["L. Okafor (Vireo)","I. Moreau (Talon)","R. Hollander (Ardent)"]; radio "L8Talon (Moreau) pitted: Soft → Medium (under SC) / L8Ardent (Hollander) pitted: Soft → Hard (under SC) / L8Vireo (Okafor) pitted: Soft → Medium (under SC)"; missing radio []
-22:09:32 PASS 9b Rivals ignore SC — EASY ?seed=42&sc=8 vs ?seed=42 — eligible-by-age on EASY ["L. Okafor (Vireo)","I. Moreau (Talon)","R. Hollander (Ardent)"]; PIT tags laps 8–10 with SC {"8":[],"9":[],"10":[]} vs without {"8":[],"9":[],"10":[]}
-22:09:32 PASS 12 Same seed, same race — classification tables identical
+00:26:35 PASS 1 Setup defaults — selected normal/medium; "Target: finish P2 or better"; "Grid slot: P4"; cliffs 15/25/36; START enabled; errors 0
+00:27:00 PASS 3 Pit stop — next=hard; armed "BOX ARMED ✔"; my row ["▼2","6","","VAR Varga ►","H0","1","+15.1","PIT"]; stops "1   Compounds used: M, H"; radio "L10ENGINEERGood stop. Out in P6 on Hard."
+00:27:05 PASS 4 Cancel box — armed then cancelled on L12; stops 1→1; tyre H1→H2; tags ""
+00:27:41 PASS 6 Tyre cliff — AMBER at age 13 (radio true); RED at age 15; avg laps 11–13 92.534 s vs 19–21 93.478 s
+00:29:03 PASS 5 Last-lap lock — ["LAP 50 / 50",true,"No stops on the last lap"]
+00:29:06 PASS 2 Race length — GO→Result 150.8 s racing (SC pause excluded 0.0 s)
+00:29:06 PASS 11 2-compound rule — last row ["6","► T. Varga (Halcyon)","1:20:49.1","+173.1","0","M50","RULE"]; RULE rows 1; banner TARGET MISSED — P6
+00:29:06 PASS 10 End of race and scoring — 6 rows, legal cars ordered by time; player P6; score rows [["Cars beaten","0 × 100","0"],["Positions gained","+0 × 50","0"],["Target met","","0"],["Subtotal","","0"],["Difficulty ×1.5 (NORMAL)","NEW BEST!","0"]]; expected total 0
+00:29:06 PASS Best score persists (§7) — Best score (NORMAL): 0
+00:29:06 PASS 7 Safety car alert — paused on LAP 20 / 50; overlay "■ SAFETY CAR DEPLOYED — LAP 20 / Pit loss this lap ~12s instead of ~23s / SC out for 3 laps. / Rejoin if you box: ~P4 / BOX + RESUME / STAY OUT + RESUME"; flag "■ SAFETY CAR — 3 laps left"; auto-paused 1.5 s later: true
+00:29:06 PASS 8 Cheap stop under SC — lap 20 boxed 2:05.184  (+31.89) vs stayed 1:53.184  (+19.89): +12.000 s; result line "YOUR RACE: Your stop under safety car on lap 20 saved ~11s."
+00:29:06 PASS 9a Rivals react to SC — HARD ?seed=42&sc=8 — SC overlay on lap 8; tower before ["OKA Okafor S7","MOR Moreau S7","HOL Hollander S7","DEL Delacroix M7","BRA Brandt M7","VAR Varga ► M7"]; eligible ["OKA Okafor","MOR Moreau","HOL Hollander"]; PIT tags after lap 8 ["OKA Okafor","MOR Moreau","HOL Hollander"]; radio "L8RACE INFOTalon (Moreau) pitted: Soft → Medium (under SC) / L8RACE INFOArdent (Hollander) pitted: Soft → Hard (under SC) / L8RACE INFOVireo (Okafor) pitted: Soft → Medium (under SC)"; missing radio []
+00:29:06 PASS 9b Rivals ignore SC — EASY ?seed=42&sc=8 vs ?seed=42 — eligible-by-age on EASY ["OKA Okafor","MOR Moreau","HOL Hollander"]; PIT tags laps 8–10 with SC {"8":[],"9":[],"10":[]} vs without {"8":[],"9":[],"10":[]}
+00:29:06 PASS 12 Same seed, same race — classification tables identical
 
 SUMMARY
 PASS  1 Setup defaults

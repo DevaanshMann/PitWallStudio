@@ -1,7 +1,9 @@
 // Build verification tool (not part of the game). Run: node output/developer/tools/accept-browser.mjs
-// Runs design-doc-v2 §8 acceptance tests against output/developer/index.html in headless Chrome.
+// Runs design-doc-v2 §8 acceptance tests (kept unchanged in design-doc-v4) against output/developer/index.html
+// in headless Chrome. v3: tower cells follow the broadcast tower columns (Δ, P, stripe, driver, tyre, stops, INT/GAP, tags).
 import { readFileSync } from 'node:fs';
 import { launch, openPage, sleep } from './cdp.mjs';
+import { AUDIO_SPY, FAKE_SPEECH } from './instrument.mjs';
 
 const params = JSON.parse(readFileSync(new URL('../params.json', import.meta.url), 'utf8'));
 
@@ -15,11 +17,14 @@ const hidden = (id) => `document.getElementById('${id}').hidden`;
 const lapNow = `Number(document.getElementById('lap-counter').textContent.match(/LAP (\\d+)/)[1])`;
 const onScreen = (s) => `!document.getElementById('screen-${s}').hidden`;
 const towerMe = `[...document.querySelectorAll('#tower-body tr.me td')].map(td=>td.innerText.trim())`;
+// Broadcast tower cell indexes.
+const T = { pos: 1, driver: 3, tyre: 4, stops: 5, value: 6, tags: 7 };
+const hasPit = (row) => row[T.tags].includes('PIT');
 
 async function withPage(port, query, fn) {
   const b = await launch(port);
   try {
-    const p = await openPage(b, BASE + query);
+    const p = await openPage(b, BASE + query, { initScripts: [AUDIO_SPY, FAKE_SPEECH] });
     await fn(p);
     if (p.errors.length) record(`console errors (${query})`, false, p.errors.join(' | '));
     const net = p.requests.filter((u) => !u.startsWith('file://'));
@@ -126,7 +131,7 @@ async function pitAndCancel() {
     const row = await p.eval(towerMe);
     const stops = await p.eval(`document.getElementById('car-stops').textContent`);
     const radio = await p.eval(txt('radio'));
-    record('3 Pit stop', next === 'hard' && armed && armed.includes('BOX ARMED ✔') && row[5] === 'PIT' && row[2] === 'H0' && stops.startsWith('1') && /Good stop\. Out in P\d on Hard/.test(radio),
+    record('3 Pit stop', next === 'hard' && armed && armed.includes('BOX ARMED ✔') && hasPit(row) && row[T.tyre] === 'H0' && stops.startsWith('1') && /Good stop\. Out in P\d on Hard/.test(radio),
       `next=${next}; armed "${armed && armed.split('\n')[0]}"; my row ${JSON.stringify(row)}; stops "${stops}"; radio "${radio.split('\n').find((l) => l.includes('Good stop'))}"`);
 
     await until(p, `${lapNow} === 12`);
@@ -137,8 +142,8 @@ async function pitAndCancel() {
     const cancelled = await p.eval(`document.getElementById('box-armed').hidden && !document.getElementById('btn-box').hidden`);
     await until(p, `${lapNow} === 13`);
     const after = await p.eval(towerMe);
-    record('4 Cancel box', armed2 && cancelled && after[3] === before[3] && after[5] === '' && after[2] === 'H2' && before[2] === 'H1',
-      `armed then cancelled on L12; stops ${before[3]}→${after[3]}; tyre ${before[2]}→${after[2]}; PIT tag "${after[5]}"`);
+    record('4 Cancel box', armed2 && cancelled && after[T.stops] === before[T.stops] && !hasPit(after) && after[T.tyre] === 'H2' && before[T.tyre] === 'H1',
+      `armed then cancelled on L12; stops ${before[T.stops]}→${after[T.stops]}; tyre ${before[T.tyre]}→${after[T.tyre]}; tags "${after[T.tags]}"`);
   });
 }
 
@@ -206,7 +211,7 @@ async function pitWatch(port, difficulty, query) {
     for (let lap = SC9_LAP; lap <= SC9_LAP + 2; lap++) {
       await until(p, `${lapNow} === ${lap + 1}`);
       const rows = await p.eval(towerRows);
-      out.pits[lap] = rows.filter((r) => r[5] === 'PIT').map((r) => r[1]);
+      out.pits[lap] = rows.filter(hasPit).map((r) => r[T.driver]);
       if (lap === SC9_LAP) { out.after = rows; out.radio = await p.eval(txt('radio')); }
     }
   });
@@ -216,15 +221,17 @@ async function pitWatch(port, difficulty, query) {
 // Eligibility (design §5 rule 2) from the tower's tyre column, e.g. "S7" → soft, age 7.
 function scEligible(rows) {
   const byLetter = Object.fromEntries(Object.keys(params.compounds).map((c) => [c[0].toUpperCase(), c]));
-  return rows.filter((r) => !r[1].startsWith('►')).filter((r) => {
-    const compound = byLetter[r[2][0]];
-    return Number(r[2].slice(1)) >= Math.ceil(0.4 * params.compounds[compound].cliff_lap);
-  }).map((r) => r[1]);
+  return rows.filter((r) => !r[T.driver].startsWith('VAR')).filter((r) => {
+    const compound = byLetter[r[T.tyre][0]];
+    return Number(r[T.tyre].slice(1)) >= Math.ceil(0.4 * params.compounds[compound].cliff_lap);
+  }).map((r) => r[T.driver]);
 }
 
+// Tower driver cell "OKA Okafor" → the v2 radio wording "Vireo (Okafor) pitted: …".
+const TEAM_BY_CODE = { OKA: 'Vireo', DEL: 'Kestrel', HOL: 'Ardent', BRA: 'Corvid', MOR: 'Talon' };
 function scRadioLine(name) {
-  const [, surname, team] = name.match(/^\S+ (\S+) \((\S+)\)$/);
-  return new RegExp(`${team} \\(${surname}\\) pitted: \\w+ → \\w+ \\(under SC\\)`);
+  const [, code, surname] = name.match(/^(\w{3}) (\S+)/);
+  return new RegExp(`${TEAM_BY_CODE[code]} \\(${surname}\\) pitted: \\w+ → \\w+ \\(under SC\\)`);
 }
 
 const [cls1, cls2, , , stay, boxed, hard, easySc, easyNoSc] = await Promise.all([
@@ -246,7 +253,7 @@ record('8 Cheap stop under SC', Math.abs(delta - 12) < 0.5 && boxed.result.inclu
   record(`9a Rivals react to SC — HARD ?seed=42&sc=${SC9_LAP}`,
     hard.lapAtSc === SC9_LAP && eligible.length >= 1 && eligible.every((n) => pitted.includes(n)) &&
       pitted.every((n) => eligible.includes(n)) && missingRadio.length === 0,
-    `SC overlay on lap ${hard.lapAtSc}; tower before ${JSON.stringify(hard.before.map((r) => `${r[1]} ${r[2]}`))}; ` +
+    `SC overlay on lap ${hard.lapAtSc}; tower before ${JSON.stringify(hard.before.map((r) => `${r[T.driver]} ${r[T.tyre]}`))}; ` +
     `eligible ${JSON.stringify(eligible)}; PIT tags after lap ${SC9_LAP} ${JSON.stringify(pitted)}; ` +
     `radio "${hard.radio.split('\n').filter((l) => l.includes('under SC')).join(' / ')}"; missing radio ${JSON.stringify(missingRadio)}`);
   const same = JSON.stringify(easySc.pits) === JSON.stringify(easyNoSc.pits);

@@ -1,24 +1,37 @@
-// Pit Wall — rendering, input and real-time clock. All race maths lives in sim.js.
-// Built from: tasks/in-progress/04-developer-build-game.md, output/game-designer/design-doc-v2.md
-//   §2 (tick and speeds), §3 (screens), §4 (controls), §6 (events, radio), §7 (result), §8 (test hooks).
+// Pit Wall — rendering, input and real-time clock. All race maths lives in sim.js; map positions
+// in mapping.js; pop-up rules in broadcast.js; sound in audio.js.
+// Built from: tasks/in-progress/16-developer-build-broadcast.md, output/game-designer/design-doc-v4.md
+//   §2 (tick and speeds), §3 (screens, broadcast race view, tower, pop-ups, radio card), §4 (controls),
+//   §6 (events, radio), §7 (result), §8/§12 (test hooks), §9 (audio hooks), §10 (reduced motion).
 (function () {
   'use strict';
 
   const P = globalThis.PITWALL_PARAMS;
   const Sim = globalThis.PitWallSim;
+  const M = globalThis.PitWallMapping;
+  const B = globalThis.PitWallBroadcast;
+  const Audio = globalThis.PitWallAudio;
+  const MapView = globalThis.PitWallMap;
   const D = Sim.DESIGN;
 
-  // UI timings from design §2 and §3.2 (not physics).
+  // UI timings from design §2, §3.2 and §3.9 (not physics).
   const SECONDS_PER_LAP = { normal: 3.0, fast: 2.4 };
   const BOX_LOCK_MS = 1000;
   const RADIO_LINES = 5;
   const RULE_URGENT_LAPS = 10;
   const MAX_FRAME_MS = 250;
+  const WAVE_BARS = 12;
+  const WAVE_FRAME_MS = 90;
+  const WAVE_MIN = 0.2;
+  const WAVE_FIXED = [40, 70, 100, 60, 85, 50, 95, 65, 45, 80, 55, 75];
+  const SPEAKER_COLOURS = { ENGINEER: '#FFB020', DRIVER: '#B9A2FF' };
   const COACH_LINES = {
     1: 'Engineer: Tyres are fresh — watch the wear bar.',
     2: 'Engineer: Box with B when the bar goes amber.',
     3: 'Engineer: Safety car = cheap pit stop.',
   };
+  // §3.9 call priorities (1 is highest).
+  const CALL = { R2: 2, R3: 1, R4: 1, R5: 4, R6: 4, R7: 3, R8: 4, R10: 2 };
 
   // Design §8 test hooks.
   const query = new URLSearchParams(location.search);
@@ -38,6 +51,7 @@
   const surname = (slot) => Sim.carInfo(slot).driver.split(' ')[1];
   const spaced = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const targetText = (d) => (D.targetPosition[d] === 1 ? 'P1' : `P${D.targetPosition[d]} or better`);
+  const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
 
   function formatLap(s) {
     const m = Math.floor(s / 60);
@@ -49,6 +63,13 @@
     const m = Math.floor((s - h * 3600) / 60);
     const sec = (s - h * 3600 - m * 60).toFixed(1).padStart(4, '0');
     return `${h}:${String(m).padStart(2, '0')}:${sec}`;
+  }
+
+  // §3.7: `+s.s`, above 60 s `+m:ss.s`.
+  function formatDelta(s) {
+    if (s < 60) return `+${s.toFixed(1)}`;
+    const m = Math.floor(s / 60);
+    return `+${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`;
   }
 
   // Best score storage (design §7); the game works without storage.
@@ -83,6 +104,14 @@
     boxLockUntil: 0,
     radio: [],
     tyreLevel: 'green',
+    towerMode: 'int',
+    flashes: {},
+    bstate: null,
+    popups: B.createQueue(),
+    popupShown: null,
+    call: null, // { speaker, text, lap } while a radio call runs
+    reduced: reducedQuery.matches,
+    map: null,
   };
 
   function show(screen) {
@@ -90,6 +119,36 @@
     $('screen-setup').hidden = screen !== 'setup';
     $('screen-race').hidden = screen !== 'race';
     $('screen-result').hidden = screen !== 'result';
+  }
+
+  // ---------- Sound settings (§9.4, §9.5) ----------
+  function renderSoundButtons() {
+    document.querySelectorAll('.sound-toggle').forEach((b) => {
+      b.textContent = Audio.sound ? '♪ SOUND ON' : '♪ MUTED';
+      b.setAttribute('aria-pressed', String(Audio.sound));
+      b.title = 'Turn all sound on or off (M)';
+    });
+    document.querySelectorAll('.voice-toggle').forEach((b) => {
+      if (Audio.voiceUnavailable) {
+        b.textContent = 'VOICE N/A';
+        b.disabled = true;
+        b.setAttribute('aria-pressed', 'false');
+        b.title = 'No speech voice in this browser';
+      } else {
+        b.textContent = Audio.voice ? 'VOICE ON' : 'VOICE OFF';
+        b.disabled = false;
+        b.setAttribute('aria-pressed', String(Audio.voice));
+        b.title = 'Turn the radio voice on or off (V)';
+      }
+    });
+  }
+
+  function toggleSound() {
+    Audio.setSound(!Audio.sound);
+  }
+
+  function toggleVoice() {
+    if (!Audio.voiceUnavailable) Audio.setVoice(!Audio.voice);
   }
 
   // ---------- Screen A ----------
@@ -110,9 +169,18 @@
       `Race: ${P.race_laps} laps · Pit loss ~${P.pit_loss_s}s (~${P.sc_pit_loss_s}s under SC)`;
     const best = loadBest(d);
     $('setup-best').textContent = best === null ? 'Best score: —' : `Best score (${d.toUpperCase()}): ${spaced(best)}`;
+    renderSoundButtons();
+  }
+
+  function stopBroadcast() {
+    Audio.stopAll();
+    B.clearQueue(ui.popups);
+    ui.popupShown = null;
+    renderPopup();
   }
 
   function showSetup() {
+    stopBroadcast();
     ui.race = null;
     show('setup');
     renderSetup();
@@ -120,6 +188,7 @@
 
   // ---------- Race ----------
   function startRace(seed) {
+    stopBroadcast();
     ui.race = Sim.createRace(P, {
       difficulty: ui.difficulty,
       startCompound: ui.startCompound,
@@ -128,22 +197,38 @@
     });
     ui.nextTyre = Sim.defaultNextTyre(P, ui.startCompound);
     ui.radio = [];
+    ui.call = null;
     ui.speed = 'normal';
     ui.paused = true;
     ui.overlay = 'lights';
     ui.progress = 0;
     ui.boxLockUntil = 0;
     ui.tyreLevel = 'green';
+    ui.towerMode = 'int';
+    ui.flashes = {};
+    ui.bstate = B.createState(ui.race);
     $('lights-info').innerHTML =
       `Starting on: ${chip(ui.startCompound)} ${ui.startCompound.toUpperCase()} · Grid P${ui.race.cars[0].gridPos}`;
     show('race');
-    renderTower({});
+    if (!ui.map) ui.map = MapView.create($('map'));
+    renderTower();
     renderRace();
+    renderMap();
+    renderRadio();
   }
 
-  function radio(lap, text) {
-    ui.radio.unshift({ lap, text });
+  // §3.9: transcript lines carry a speaker; the "Engineer: " prefix becomes the ENGINEER label.
+  function transcript(lap, speaker, text) {
+    ui.radio.unshift({ lap, speaker, text: text.replace(/^Engineer: /, '') });
     ui.radio.length = Math.min(ui.radio.length, RADIO_LINES);
+  }
+
+  const engineer = (lap, text) => transcript(lap, 'ENGINEER', text);
+
+  // A Voice line (§3.9): transcript first (never dropped), then the radio call.
+  function voice(lap, priority, lines) {
+    for (const l of lines) transcript(lap, l.speaker, l.text);
+    Audio.request({ priority, lines: lines.map((l) => ({ speaker: l.speaker, text: l.text.replace(/^Engineer: /, ''), spoken: l.spoken })) });
   }
 
   function currentLap() {
@@ -163,8 +248,12 @@
   function armBox() {
     if (!canArmBox() || playerArmed()) return;
     ui.race.cars[0].boxCall = { compound: ui.nextTyre };
-    radio(currentLap(), `Engineer: Box, box. ${label(ui.nextTyre)} ready.`);
+    voice(currentLap(), CALL.R2, [
+      { speaker: 'ENGINEER', text: `Engineer: Box, box. ${label(ui.nextTyre)} ready.`, spoken: 'Box, box. Box this lap.' },
+      { speaker: 'DRIVER', text: 'Copy.', spoken: 'Copy.' },
+    ]);
     renderRace();
+    renderRadio();
   }
 
   function cancelBox() {
@@ -184,8 +273,10 @@
     ui.overlay = null;
     ui.paused = false;
     ui.speed = 'normal';
-    radio(1, COACH_LINES[1]);
+    engineer(1, COACH_LINES[1]);
+    Audio.sfx.lightsOut(); // plays over the lap-1 tick; the sim is not delayed (§9.2)
     renderRace();
+    renderRadio();
   }
 
   function resume() {
@@ -203,7 +294,14 @@
   function togglePause() {
     if (ui.overlay) return;
     ui.paused = !ui.paused;
+    if (ui.paused) Audio.pause();
     renderRace();
+  }
+
+  function toggleTowerMode(mode) {
+    if (ui.screen !== 'race') return;
+    ui.towerMode = mode || (ui.towerMode === 'int' ? 'gap' : 'int');
+    renderTower();
   }
 
   // Design §2 steps 2–7 for lap n; the sim does steps 3–5.
@@ -220,70 +318,111 @@
     for (const e of events) {
       if (e.type !== 'pit') continue;
       if (e.slot === 0) {
-        radio(n, `Engineer: Good stop. Out in P${pos} on ${label(e.to)}.`);
+        voice(n, CALL.R8, [{ speaker: 'ENGINEER', text: `Engineer: Good stop. Out in P${pos} on ${label(e.to)}.`, spoken: `Good stop. P ${pos}.` }]);
+        Audio.sfx.pitStop();
         ui.nextTyre = Sim.defaultNextTyre(P, me.compound);
         ui.boxLockUntil = performance.now() + BOX_LOCK_MS;
         setTimeout(renderRace, BOX_LOCK_MS + 20);
       } else {
         const info = Sim.carInfo(e.slot);
-        radio(n, `${info.short} (${surname(e.slot)}) pitted: ${label(e.from)} → ${label(e.to)}${e.underSc ? ' (under SC)' : ''}`);
+        transcript(n, 'RACE INFO', `${info.short} (${surname(e.slot)}) pitted: ${label(e.from)} → ${label(e.to)}${e.underSc ? ' (under SC)' : ''}`);
       }
     }
 
-    if (pos < prevPos) radio(n, `Engineer: P${pos}! Gained on ${Sim.carInfo(race.order[pos]).driver}.`);
-    else if (pos > prevPos) radio(n, `Engineer: Lost P${prevPos} to ${Sim.carInfo(race.order[prevPos - 1]).driver}.`);
+    if (pos < prevPos) engineer(n, `Engineer: P${pos}! Gained on ${Sim.carInfo(race.order[pos]).driver}.`);
+    else if (pos > prevPos) engineer(n, `Engineer: Lost P${prevPos} to ${Sim.carInfo(race.order[prevPos - 1]).driver}.`);
 
     const st = Sim.tyreStatus(P, me.compound, me.age, race.difficulty);
     if (st.level !== ui.tyreLevel) {
-      if (st.level === 'amber') radio(n, `Engineer: ${label(me.compound)}s are ${st.lapsToCliff} laps from the cliff. Think about boxing.`);
-      if (st.level === 'red') radio(n, 'Engineer: We\'re past the cliff — losing time every lap!');
+      if (st.level === 'amber') {
+        voice(n, CALL.R6, [{ speaker: 'ENGINEER', text: `Engineer: ${label(me.compound)}s are ${st.lapsToCliff} laps from the cliff. Think about boxing.`,
+          spoken: `Tyres are going off. Cliff in ${st.lapsToCliff} laps.` }]);
+      }
+      if (st.level === 'red') {
+        voice(n, CALL.R7, [
+          { speaker: 'ENGINEER', text: 'Engineer: We\'re past the cliff — losing time every lap!', spoken: 'Past the cliff. We\'re losing time.' },
+          { speaker: 'DRIVER', text: 'Tyres are gone.', spoken: 'Tyres are gone.' },
+        ]);
+      }
       ui.tyreLevel = st.level;
     }
 
-    if (left === 10 && me.used.length < 2) radio(n, 'Engineer: We still need a second compound — we have to stop.');
-    if (left === 5) radio(n, 'Engineer: Five laps to go. Bring it home.');
-    if (left === 2 && me.used.length < 2) radio(n, 'Engineer: LAST CHANCE — box this lap or we\'re classified last.');
-
-    if (Sim.isScLap(race, n) && !Sim.isScLap(race, n + 1) && !race.finished) radio(n, 'Green flag. Push.');
-    const deployed = events.some((e) => e.type === 'sc');
-    if (deployed) radio(n, 'SAFETY CAR, SAFETY CAR. Box opportunity.');
-    if (!race.finished && Sim.isScLap(race, n + 1) && race.scEnd === n + 1) {
-      radio(n + 1, 'SC in this lap — last chance for a cheap stop.');
+    if (left === 10 && me.used.length < 2) engineer(n, 'Engineer: We still need a second compound — we have to stop.');
+    if (left === 5) engineer(n, 'Engineer: Five laps to go. Bring it home.');
+    if (left === 2 && me.used.length < 2) {
+      voice(n, CALL.R10, [{ speaker: 'ENGINEER', text: 'Engineer: LAST CHANCE — box this lap or we\'re classified last.', spoken: 'Last chance. Box this lap.' }]);
     }
-    if (COACH_LINES[n + 1] && !race.finished) radio(n + 1, COACH_LINES[n + 1]);
 
-    const flashes = {};
+    if (Sim.isScLap(race, n) && !Sim.isScLap(race, n + 1) && !race.finished) {
+      voice(n, CALL.R5, [{ speaker: 'ENGINEER', text: 'Green flag. Push.', spoken: 'Green flag. Push.' }]);
+    }
+    const deployed = events.some((e) => e.type === 'sc');
+    if (deployed) {
+      voice(n, CALL.R3, [
+        { speaker: 'ENGINEER', text: 'SAFETY CAR, SAFETY CAR. Box opportunity.', spoken: 'Safety car, safety car.' },
+        { speaker: 'DRIVER', text: 'Copy.', spoken: 'Copy.' },
+      ]);
+    }
+    if (!race.finished && M.scInThisLap(race, n + 1)) {
+      voice(n + 1, CALL.R4, [{ speaker: 'ENGINEER', text: 'SC in this lap — last chance for a cheap stop.', spoken: 'Safety car in this lap.' }]);
+    }
+    if (COACH_LINES[n + 1] && !race.finished) engineer(n + 1, COACH_LINES[n + 1]);
+
+    ui.flashes = {};
     race.order.forEach((slot, i) => {
       const before = prevOrder.indexOf(slot);
-      if (i < before) flashes[slot] = 'gain';
-      if (i > before) flashes[slot] = 'loss';
+      if (i < before) ui.flashes[slot] = 'gain';
+      if (i > before) ui.flashes[slot] = 'loss';
     });
 
     if (race.finished) {
       showResult();
       return;
     }
+
+    // Broadcast layer (§3.7, §3.8): arrows, then pop-ups for this boundary.
+    B.updateArrows(ui.bstate, race);
+    B.newBoundary(ui.popups, race.lap);
+    for (const item of B.boundaryPopups(ui.bstate, race, events)) B.enqueue(ui.popups, item);
+
     if (deployed) {
       ui.overlay = 'sc';
       ui.paused = true;
     }
-    renderTower(flashes);
+    renderTower();
     renderRace();
+    renderRadio();
+    renderMap();
   }
 
-  function renderTower(flashes) {
+  function renderTower() {
     const race = ui.race;
-    const leader = race.cars[race.order[0]].cum;
+    const L = M.mapLapTime(race);
+    const fastest = M.fastestLap(race);
+    $('tower-mode-head').textContent = ui.towerMode.toUpperCase();
+    $('btn-int').setAttribute('aria-pressed', String(ui.towerMode === 'int'));
+    $('btn-gap').setAttribute('aria-pressed', String(ui.towerMode === 'gap'));
     $('tower-body').innerHTML = race.order.map((slot, i) => {
       const car = race.cars[slot];
-      const cls = [slot === 0 ? 'me' : '', flashes[slot] || ''].join(' ').trim();
-      return `<tr class="${cls}">
+      const team = B.TEAMS[slot];
+      const cls = [slot === 0 ? 'me' : '', ui.flashes[slot] || ''].join(' ').trim();
+      const arrow = B.visibleArrow(ui.bstate, slot, race.lap);
+      const gap = M.gapS(race, slot);
+      const lapsDown = Math.floor(gap / L);
+      let value;
+      if (i === 0) value = 'LEAD';
+      else if (lapsDown > 0) value = `+${lapsDown} LAP${lapsDown > 1 ? 'S' : ''} <span class="lapped-rest">${formatDelta(gap - lapsDown * L)}</span>`;
+      else value = formatDelta(ui.towerMode === 'int' ? M.intervalS(race, slot) : gap);
+      const tags = `${car.pitThisLap ? '<span class="tag pit">PIT</span>' : ''}${fastest && fastest.fastestSlot === slot ? '<span class="tag fl" title="Fastest lap">★ FL</span>' : ''}`;
+      return `<tr class="${cls}" data-slot="${slot}">
+        <td class="arrow ${arrow ? arrow.dir : ''}">${arrow ? `${arrow.dir === 'up' ? '▲' : '▼'}${arrow.k}` : ''}</td>
         <td>${i + 1}</td>
-        <td>${slot === 0 ? '► ' : ''}${shortName(slot)}</td>
+        <td class="stripe"><span style="background:${team.colour}"></span></td>
+        <td><span class="code">${team.code}</span> ${surname(slot)}${slot === 0 ? ' ►' : ''}</td>
         <td>${chip(car.compound)}${car.age}</td>
         <td>${car.stops}</td>
-        <td>${i === 0 ? 'LEAD' : `+${(car.cum - leader).toFixed(1)}`}</td>
-        <td>${car.pitThisLap ? '<span class="tag pit">PIT</span>' : ''}</td>
+        <td>${value}</td>
+        <td>${tags}</td>
       </tr>`;
     }).join('');
   }
@@ -309,6 +448,7 @@
     $('btn-pause').textContent = ui.paused && !ui.overlay ? '▶ RESUME' : '❚❚ PAUSE';
     $('btn-normal').classList.toggle('active', ui.speed === 'normal');
     $('btn-fast').classList.toggle('active', ui.speed === 'fast');
+    renderSoundButtons();
 
     // Your car panel
     const delta = me.gridPos - pos;
@@ -344,8 +484,6 @@
     box.disabled = !canArmBox();
     box.title = Sim.canBox(race, lap) ? 'Pit at the end of this lap (B)' : 'No stops on the last lap';
 
-    $('radio').innerHTML = ui.radio.map((r) => `<li><span class="lap">L${r.lap}</span>${r.text}</li>`).join('');
-
     $('overlay-lights').hidden = ui.overlay !== 'lights';
     $('overlay-sc').hidden = ui.overlay !== 'sc';
     if (ui.overlay === 'sc') {
@@ -357,8 +495,93 @@
     }
   }
 
+  // ---------- Map (§3.5, §10) ----------
+  // Full motion: every frame at the tick's real-time fraction. Reduced motion: boundary position only.
+  function renderMap() {
+    if (!ui.map || !ui.race || ui.screen !== 'race') return;
+    MapView.update(ui.map, ui.race, ui.reduced ? 0 : Math.min(ui.progress, 0.999999), ui.reduced);
+  }
+
+  // ---------- Pop-up slot (§3.8) ----------
+  function renderPopup() {
+    const el = $('popup');
+    const c = ui.popups.current;
+    const gated = ui.overlay !== null;
+    el.classList.toggle('gated', gated);
+    if (!c) {
+      el.classList.remove('shown', 'leaving');
+      ui.popupShown = null;
+      return;
+    }
+    if (ui.popupShown !== c.item) {
+      ui.popupShown = c.item;
+      $('popup-line1').textContent = c.item.line1;
+      $('popup-line2').textContent = c.item.line2;
+      el.classList.toggle('amber', !!c.item.amber);
+      const acc = el.querySelector('.popup-accent');
+      const [top, bottom] = c.item.accent || ['transparent'];
+      acc.style.background = bottom ? `linear-gradient(${top} 50%, ${bottom} 50%)` : top;
+      el.dataset.kind = c.item.kind;
+    }
+    el.style.transitionDuration = `${c.phase === 'out' ? B.SLIDE_OUT_MS : B.SLIDE_IN_MS}ms`;
+    el.classList.toggle('shown', c.phase !== 'out');
+    el.classList.toggle('leaving', c.phase === 'out');
+  }
+
+  // ---------- Radio card (§3.9) ----------
+  function renderRadio() {
+    if (!ui.race) return;
+    $('radio').innerHTML = ui.radio.map((r) =>
+      `<li><span class="lap">L${r.lap}</span><span class="who ${r.speaker.replace(' ', '-')}">${r.speaker}</span>${r.text}</li>`).join('');
+    const head = ui.call || ui.radio.find((r) => r.speaker !== 'RACE INFO') || null;
+    $('radio-speaker').textContent = head ? head.speaker : '';
+    $('radio-speaker').className = `speaker ${head ? head.speaker : ''}`;
+    $('radio-headline').textContent = head ? head.text : '';
+    $('radio-headline-lap').textContent = head ? `L${head.lap}` : '';
+    $('radio-live').hidden = !ui.call;
+    if (ui.call) $('radio-live').style.color = SPEAKER_COLOURS[ui.call.speaker];
+    renderWave();
+  }
+
+  function renderWave() {
+    const bars = $('wave').children;
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      if (!ui.call) {
+        b.style.height = '2px';
+        b.style.background = '';
+      } else {
+        const h = ui.reduced ? WAVE_FIXED[i] / 100 : WAVE_MIN + Math.random() * (1 - WAVE_MIN);
+        b.style.height = `${Math.round(h * 24)}px`;
+        b.style.background = SPEAKER_COLOURS[ui.call.speaker];
+      }
+    }
+  }
+
+  $('wave').innerHTML = '<span></span>'.repeat(WAVE_BARS);
+  setInterval(() => {
+    if (ui.call && !ui.reduced) renderWave();
+  }, WAVE_FRAME_MS);
+
+  Audio.setLapProvider(() => (ui.race ? currentLap() : 0));
+  Audio.on((type, detail) => {
+    if (type === 'settings') {
+      renderSoundButtons();
+      return;
+    }
+    if (type === 'call-start' || type === 'call-line') {
+      ui.call = { speaker: detail.line.speaker, text: detail.line.text, lap: detail.call.lap };
+    } else if (type === 'call-end') {
+      ui.call = null;
+    } else {
+      return;
+    }
+    renderRadio();
+  });
+
   // ---------- Screen C ----------
   function showResult() {
+    stopBroadcast();
     const race = ui.race;
     const cls = Sim.classify(race);
     const score = Sim.scoreRace(race, cls);
@@ -409,16 +632,34 @@
     if (ui.lastFrame === null) ui.lastFrame = t;
     const dt = Math.min(t - ui.lastFrame, MAX_FRAME_MS);
     ui.lastFrame = t;
-    if (ui.screen === 'race' && !ui.paused && !ui.overlay) {
-      ui.progress += dt / 1000 / SECONDS_PER_LAP[ui.speed];
-      if (ui.progress >= 1) {
-        ui.progress = 0;
-        tick();
+    if (ui.screen === 'race') {
+      const running = !ui.paused && !ui.overlay;
+      if (running) {
+        ui.progress += dt / 1000 / SECONDS_PER_LAP[ui.speed];
+        if (ui.progress >= 1) {
+          ui.progress = 0;
+          tick();
+        }
+      }
+      if (ui.screen === 'race') {
+        $('lap-progress').style.width = `${Math.min(ui.progress, 1) * 100}%`;
+        // Re-check after tick(): a boundary that opens the SC overlay freezes the pop-up slot at once.
+        if (!ui.paused && !ui.overlay) {
+          const started = B.advance(ui.popups, dt, ui.speed === 'fast', ui.reduced);
+          if (started && started.family === 'E3') B.markBattleShown(ui.bstate, ui.race, started, ui.race.lap);
+        }
+        renderPopup();
+        if (!ui.reduced) renderMap();
       }
     }
-    if (ui.screen === 'race') $('lap-progress').style.width = `${Math.min(ui.progress, 1) * 100}%`;
     requestAnimationFrame(frame);
   }
+
+  reducedQuery.addEventListener('change', (e) => {
+    ui.reduced = e.matches;
+    renderMap();
+    renderWave();
+  });
 
   // ---------- Input ----------
   $('difficulty-radios').addEventListener('change', (e) => {
@@ -453,9 +694,14 @@
   $('btn-sc-stay').addEventListener('click', resume);
   $('btn-again').addEventListener('click', () => startRace(Date.now()));
   $('btn-setup').addEventListener('click', showSetup);
+  $('btn-int').addEventListener('click', () => toggleTowerMode('int'));
+  $('btn-gap').addEventListener('click', () => toggleTowerMode('gap'));
+  document.querySelectorAll('.sound-toggle').forEach((b) => b.addEventListener('click', toggleSound));
+  document.querySelectorAll('.voice-toggle').forEach((b) => b.addEventListener('click', toggleVoice));
 
   document.addEventListener('keydown', (e) => {
     if (ui.screen !== 'race' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, select, textarea')) return;
     const key = e.key.toLowerCase();
     if (key === ' ') {
       e.preventDefault();
@@ -468,7 +714,9 @@
       else armBox();
     } else if (['1', '2', '3'].includes(key)) {
       selectNextTyre(softness[Number(key) - 1]);
-    }
+    } else if (key === 'm') toggleSound();
+    else if (key === 'v') toggleVoice();
+    else if (key === 'g') toggleTowerMode();
   });
 
   showSetup();

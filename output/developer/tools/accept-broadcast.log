@@ -1,0 +1,43 @@
+00:20:05 PASS B1 Map spacing: P1–P2 dot spacing = gap / L_map (±0.02) — paused mid lap 6; on-screen spacing 0.02622 lap vs gap 2.402 s / L_map 91.610 s = 0.02622 (error 9.7e-17); tower order 1,5,3,0,2,4 = sim order 1,5,3,0,2,4; dots ordered along track: true; tooltips match screen: true
+00:20:23 PASS B2 Pit lane: enters at pit entry, follows lane as VAR PIT, rejoins after S/F at the new gap — 74 lane frames (display laps 11–11); first lane point 3.0 units from Q0, last 5.9 from Q4 (largest per-frame step 16.0); all on lane polyline: true; label "VAR PIT ►": true; rejoin at lap fraction 0.1051 (pitExitFraction 0.1036); lap 12 spacing behind P5 0.1646 vs sim gap/L_map 0.1646
+00:20:42 PASS B3 SC marker placed at the leader's mapped position (p_sc = p_leader) — 434 frames; max distance between SC marker centre and leader dot 0.000 units
+00:20:47 PASS B3 SC marker visible laps 20–22 only; SAFETY CAR DEPLOYED ~4 s; IN THIS LAP on the last SC lap — marker hidden in 2719 frames before lap 20, visible in 576 frames laps 20–22, hidden in 183 after; SAFETY CAR DEPLOYED (amber) on screen 4.25 s at Normal (250 ms slide-in + 4.0 s); SAFETY CAR IN THIS LAP first shown on lap 22
+00:20:58 PASS B8 Radio card and call sequence (beep → static → engineer → static → driver "Copy." → static → beep) — headline "ENGINEER: Box, box. Hard ready.", LIVE true, bars animating (18,18,24,24,10,13,8,7,13,14,12,14 → 14,10,21,21,8,14,23,7,21,14,14,8); audio sequence OPEN → STATIC → BED → SPEAK(Box, box. Box this lap.|Fake Engineer|1|1.1) → STATIC → BED → SPEAK(Copy.|Fake Driver|0.85|1.1) → STATIC → CLOSE; transcript ["DRIVER Copy.","ENGINEER Box, box. Hard ready."]; after the call: LIVE false, bars 2,2,2,2,2,2,2,2,2,2,2,2
+00:21:01 PASS B9 Mute (M): speech stops, no further sound, card still animates, setting persists — button "♪ MUTED|false"; speech cancelled true, speaking false; audio events after mute 0; muted call still animates (LIVE true); "Box, box." transcript lines 2; after reload: Screen A "♪ MUTED", race "♪ MUTED"
+00:21:31 PASS B5 Pit-stop pop-up, wheel-gun sound and R8; rival stops merged — "PIT STOP · VAR" / "Medium → Hard · 23.0 s" shown on lap 11; wheel-gun bursts 4, sawtooth pull-away true; radio R8 present; merged pop-ups ["HOL 23.0 s · MOR 23.0 s","OKA 23.0 s · DEL 23.0 s · BRA 23.0 s"]; separate HOL/MOR pop-ups 0
+00:22:03 PASS B4 Position arrows ▲k/▼k shown for 3 boundaries — 29 consecutive boundaries snapshotted, 15 position changes; mismatches: none
+00:22:03 PASS B4 Tower INT/GAP toggle (G), round tyre icons, team stripes — header at start INT; at lap 30: INT → G → GAP → G → INT; INT = GAP difference to car ahead for all rows (±0.11 rounding): true; INT ["LEAD","+7.9","+6.6","+6.9","+21.9","+9.8"] GAP ["LEAD","+7.9","+14.5","+21.4","+43.3","+53.1"]; icons/stripes correct: true
+(node:45627) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 exit listeners added to [process]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+(Use `node --trace-warnings ...` to show where the warning was created)
+00:22:15 PASS B10 Voice OFF (V): beep → static → beep, no speech, card ≈ 0.06 s/char (1.2–4 s per line) — button "VOICE OFF"; audio OPEN → STATIC → STATIC → STATIC → CLOSE; card live 3.05 s (expected 3.04 s)
+00:22:15 PASS B10 Fallback: no speechSynthesis → VOICE N/A (disabled), calls run silent — button ["VOICE N/A",true,"No speech voice in this browser"]; audio OPEN → STATIC → STATIC → STATIC → CLOSE; card live 3.05 s
+00:22:15 PASS B10 Fallback: speechSynthesis with no voices after 2 s → VOICE N/A, calls run silent — button ["VOICE N/A",true,"No speech voice in this browser"]; audio OPEN → STATIC → STATIC → STATIC → CLOSE
+00:24:07 PASS B6 Battle pop-ups: P(k+1) INT ≤ 1.0 on green; no repeat within 5 boundaries — 3 battle pop-ups: L17 "BATTLE FOR P1 / VAR vs OKA · 0.9 s"; L23 "BATTLE FOR P2 / VAR vs MOR · 0.3 s"; L48 "BATTLE FOR P1 / OKA vs MOR · 0.8 s"; problems: none
+00:24:07 PASS B7 Fastest-lap pop-ups: none for laps 1–2, holder = ★ FL badge, strictly faster — 8 pop-ups: L6 OKA 1:31.610, L22 OKA 1:31.590, L25 OKA 1:31.572, L27 OKA 1:31.552, L36 MOR 1:30.972, L39 MOR 1:30.903, L42 OKA 1:29.794, L47 OKA 1:29.738; problems: none
+00:24:20 PASS B11 First-click gating: locked until the first trusted gesture, then running — after 4 laps driven by scripted clicks (incl. a box call): state "locked", AudioContexts 0, speak() calls 0, speaking false, transcript lines 5; after one real click: state "running", AudioContexts 1, resume() called true
+00:24:24 PASS B11 GO plays lights-out blips while the lap-1 bar is already filling — 5 square 660 Hz blips scheduled at -0.01, 0.20, 0.40, 0.60, 0.80 s, whoosh at 1.05 s; lap-1 bar 8.3 % after 250 ms
+00:26:28 PASS B12 Reduced motion: dots/SC only at boundaries, no slide, fixed wave, no pulse/flash — reduced: player dot 1 position over 144 frames of lap 2; halo animation "none"; wave while speaking 10,17,24,14,20,12,23,16,11,19,13,18 then 10,17,24,14,20,12,23,16,11,19,13,18; SC flag animation "none"; first pop-up frame transform "matrix(1, 0, 0, 1, 0, 0)", transition 0s; row highlight timing "steps(1)"
+00:26:28 PASS B12 Full motion (control): dots move every frame, slide-in, random wave, pulse and flash on — full: player dot 142 positions over 142 frames; halo "halo"; wave 16,6,21,22,11,24,12,15,20,19,15,22 then 7,19,10,13,16,17,23,14,11,19,20,22; SC flag "flash"; first pop-up frame transform "matrix(1, 0, 0, 1, 364, 0)", transition 0.25s; row highlight timing "ease-out"
+00:26:28 PASS B12 Results unchanged: reduced motion = full motion = build ab33796 — seed 42, MEDIUM, box lap 10 (Hard): all three classification tables identical; ["1 L. Okafor (Vireo) 1:17:55.7 — 2 S15 → M25 → S10","2 I. Moreau (Talon) 1:17:59.8 +4.1 2 S14 → M18 → M18","3 R. Hollander (Ardent) 1:18:25.8 +30.1 1 S14 → H36","4 ► T. Varga (Halcyon) 1:18:48.7 +53.0 1 M10 → H40","5 M. Delacroix (Kestrel) 1:18:54.8 +59.1 1 M15 → H35","6 S. Brandt (Corvid) 1:19:03.2 +67.5 2 M15 → H17 → M18"]
+
+SUMMARY
+PASS  B1 Map spacing: P1–P2 dot spacing = gap / L_map (±0.02)
+PASS  B2 Pit lane: enters at pit entry, follows lane as VAR PIT, rejoins after S/F at the new gap
+PASS  B3 SC marker placed at the leader's mapped position (p_sc = p_leader)
+PASS  B3 SC marker visible laps 20–22 only; SAFETY CAR DEPLOYED ~4 s; IN THIS LAP on the last SC lap
+PASS  B8 Radio card and call sequence (beep → static → engineer → static → driver "Copy." → static → beep)
+PASS  B9 Mute (M): speech stops, no further sound, card still animates, setting persists
+PASS  B5 Pit-stop pop-up, wheel-gun sound and R8; rival stops merged
+PASS  B4 Position arrows ▲k/▼k shown for 3 boundaries
+PASS  B4 Tower INT/GAP toggle (G), round tyre icons, team stripes
+PASS  B10 Voice OFF (V): beep → static → beep, no speech, card ≈ 0.06 s/char (1.2–4 s per line)
+PASS  B10 Fallback: no speechSynthesis → VOICE N/A (disabled), calls run silent
+PASS  B10 Fallback: speechSynthesis with no voices after 2 s → VOICE N/A, calls run silent
+PASS  B6 Battle pop-ups: P(k+1) INT ≤ 1.0 on green; no repeat within 5 boundaries
+PASS  B7 Fastest-lap pop-ups: none for laps 1–2, holder = ★ FL badge, strictly faster
+PASS  B11 First-click gating: locked until the first trusted gesture, then running
+PASS  B11 GO plays lights-out blips while the lap-1 bar is already filling
+PASS  B12 Reduced motion: dots/SC only at boundaries, no slide, fixed wave, no pulse/flash
+PASS  B12 Full motion (control): dots move every frame, slide-in, random wave, pulse and flash on
+PASS  B12 Results unchanged: reduced motion = full motion = build ab33796
+exit 0
