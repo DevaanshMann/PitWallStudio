@@ -1,3 +1,125 @@
+# Pit Wall — Build notes (v4: race weekend, brief #3)
+
+**Task:** `tasks/in-progress/23-developer-build-weekend.md`
+**Inputs (approved set listed in task 23):**
+- Model: `output/race-engineer/model-spec-v6.md` (APPROVED, `reviews/30-review-race-engineer-v3.md`) with its companions
+  `params-v3.json`, `worked-example-v4.md` + `worked_example_v4.py`, `montecarlo-v4.md` + `montecarlo_v4.py`,
+  `track-mapping-v2.md`.
+- Design: `output/game-designer/design-doc-v8.md` (APPROVED, `reviews/32-review-game-designer-v4.md`).
+- Previous build `704c096`, `tasks/00c-brief-race-weekend.md` (assumption 6), `roles/developer.md`, `AGENTS.md`.
+
+**Build status:** Phase A (simulation and node tests) is done and committed in `3900590`. Phase B (UI and browser tests)
+is in progress. The sections for Phase B are added to this file when it is delivered.
+
+## Model interpretations (where model-spec-v6 leaves room)
+
+Each item names the spec text, what the build does and why. None changes a value in `params-v3.json`. Tag numbers
+(M-n) are cited in comments in `sim.js` and `mapping.js`.
+
+**M-1 Random stream layout and the "shadow" reference stream.**
+- *Spec:* overrides add no draws and do not skip or reorder ordinary draws. The actual race consumes the no-override
+  reference stream (a shadow race with the same seed). All incident rolls use the race RNG in slot order, then lap order.
+- *Build:* one seeded generator per race, Python-compatible (MT19937 with CPython seeding, `random()` and `uniform()`),
+  so seeded values match the Race Engineer's scripts exactly. The stream is, in order:
+  1. 12 qualifying draws (so `qualifyingTimes(params, seed)` is the race grid);
+  2. per lap, for every slot 0–11 in slot order, whether or not the car is still running: lap noise, mechanical
+     uniform, puncture uniform, puncture-DNF uniform;
+  3. per lap, five neutralisation uniforms: crash/debris, SC share, SC duration, standalone VSC, VSC duration.
+  The number of draws per lap never depends on race state. So the reference stream is identical with or without
+  overrides, and no separate shadow race is needed for the car draws. The one stateful part of the shadow, its natural
+  neutralisation timeline, is kept as `race_state.natural`. Natural starts are scheduled from it, so a forced SC/VSC
+  never changes when natural incidents are rolled.
+- *Consequences:* a forced or natural event compares the same uniforms against the actual car's own probability
+  (tyre age and compound). Durations use `min + floor(u × (max − min + 1))`, an inclusive uniform integer.
+  `sim.test.mjs` checks that the generator state after every lap is equal with and without overrides.
+
+**M-2 `degradationLevel`: "projected total degradation across its nominal life".**
+- *Build:* `projected_deg_s = tyreDegradation(c, stint_life_laps)`, the degradation reached at the end of the nominal
+  life. The rate is that value ÷ `stint_life_laps`, averaged over the three compounds: 0.0805 s/lap, MEDIUM.
+- *Why:* the LOW/MEDIUM/HIGH thresholds (0.08/0.16) are per-lap rates. The other reading, the sum of degradation over
+  every lap of the life, gives 0.74 s/lap. That would make every track HIGH, and the thresholds would never matter.
+
+**M-3 Planner grid offset.**
+- *Spec:* "grid offset".
+- *Build:* follows the reference implementation, `worked_example_v4.py`: a fixed P5 offset, 4 × `grid_gap_s_per_slot`
+  = 6.0 s, with a fresh generator seeded with the race seed. This reproduces every planner row exactly.
+- *Effect:* the offset adds the same amount to every candidate, so no delta or ranking depends on it.
+- `pit_lap_first` and `pit_lap_last` are arrays with one value per stop (design v8 Appendix C M8: "window k is the k-th
+  value"). Each window is the nominal stop lap ± 1, clipped to [1, race_laps − 1].
+
+**M-4 Safety-car laps with pit stops and retirements.**
+- *Spec:* keep the order, set every interval to `sc_target_interval_s`, don't sort by cumulative time. It does not say
+  how a car that pits under SC rejoins.
+- *Build, on every SC lap:*
+  1. Cars that do not stop keep the locked lap-start order. The first of them keeps its own lap time, and each car
+     behind it gets the car ahead's time + 0.75 s.
+  2. A car that stops (box call or puncture) rejoins the queue at its own cumulative time, after the cars whose bunched
+     time is lower than its time.
+  3. The whole queue is then re-spaced at 0.75 s from its leader.
+  4. A car that retires on the lap keeps its own time and leaves the order.
+- *Result:* an SC stop costs positions, not time. The intervals are exactly 0.75 s, inside the 0.5–1.0 s clamp, after
+  SC lap 1 (the worked example: a 20.8 s lead becomes 0.00/0.75/1.50 s).
+- *VSC freeze:* the reference increment is that of the first car in the lap-start order that neither stops nor
+  retires. Stopping cars take their own time and are re-sorted by cumulative time.
+
+**M-5 Puncture compound "next harder available".**
+- *Build:* Soft → Medium, Medium → Hard, and Hard → a fresh Hard, because no harder compound exists.
+- A puncture stop replaces a box call on the same lap: one stop, with the puncture compound and `puncture_pit_loss_s`.
+- It counts as a tyre-set change and a pit lap, but not as an AI strategy stop. The AI's plan index does not advance.
+
+**M-6 Puncture on the final lap.**
+- *Build:* the slow lap (`puncture_slow_lap_s`) is charged, but no compulsory stop and no pit loss, because no stop is
+  possible after the last lap (the same rule as box calls).
+- A puncture DNF: the slow lap is charged, there is no stop, and the car retires after the lap. It gets a `puncture`
+  event with `puncture_dnf: true`, and no `mechanical_dnf` event.
+
+**M-7 `last_lap_s`, `best_lap_s`, lap history.**
+- `last_lap_s` is the car's cumulative-time increment for the lap (`lap_times[]` holds every one), so the sum of the lap
+  times always equals `cum_s` − grid offset. Under SC this includes the bunching correction.
+- `best_lap_s` takes only green-flag laps. Otherwise an SC correction (a car far behind gains time) could show as a
+  "best lap".
+- `tyre_age_laps` is laps completed on the current set (0 straight after a stop). `tyre_deg_s` is
+  `tyreDegradation(compound, tyre_age_laps)`.
+
+**M-8 `lap_time_scale_s` (track-mapping-v2) and `is_lapped`.**
+- *Build:* the scale is the leader's latest lap without pit or puncture time (`clean_lap_s`), rescaled from that lap's
+  flag multiplier to the running lap's multiplier. Before lap 1 it is `base_lap_s` × the lap-1 multiplier.
+- `is_lapped` = floor(gap_s ÷ that scale) ≥ 1. It is recomputed every boundary. Under SC the locked order keeps lapped
+  cars in place, as the spec requires. Their gap collapses with the bunching, so they lose the lapped badge after the
+  first SC lap.
+
+**M-9 Fastest lap (mapping v1 rule, used by E4 and the log).**
+- *Build:* takes completed **green-flag laps without a stop** only, for the same reason as M-7: an SC correction or a
+  VSC freeze is not a driven lap. Ties keep the earlier lap, then the lower slot.
+
+**Smaller interpretations (no numbers change):**
+- **Neutralisation windows:**
+  - A window that would run past the last lap is clipped to `race_laps`.
+  - A natural start that falls inside a forced window is dropped (it would overlap).
+- **Flag fields:**
+  - `flag_state` is the flag of the running lap (`lap + 1`; after the finish, the last lap).
+  - `sc_*_lap` / `vsc_*_lap` hold the latest window that has started.
+  - `flag_state_change` events also carry `flag_state` and `previous_flag_state`.
+  - A forced SC/VSC on lap 1 is applied in `createRace` and produces no event.
+- **Classification and other functions:**
+  - Classification follows track-mapping-v2: finishers in running order, then retirements (earlier `dnf_lap` first,
+    then lower `cum_s`, then grid position).
+  - `rejoinPreview` takes an optional 6th argument, grid position by slot, for the spec's tie-break (lower grid position
+    first). Without it, an exact tie is not counted as ahead.
+  - `engineerSuggestion(state, params)` accepts a race state (the player car is used) or a plain
+    `{current_lap, race_laps, flag_state, tyre_compound, tyre_age_laps, is_active}`. "Remaining" for the 5- and 3-lap
+    guards is `race_laps − current_lap`. "Covers" means `cliff_lap ≥ race_laps − target_lap`, the laps left after the
+    stop. This is why worked-example case A gives Hard and not Medium. **Open blocker, task 23 Blockers #1.**
+- **AI strategies:** they follow design-doc-v8 §5 (personality, plan, margin and rules 0–6). The uniform choice of
+  strategy is a sampling device of `montecarlo_v4.py`, not a game rule.
+- **Retired player:** box calls are ignored once the car has retired.
+- **Query adapter:** `parseTestQuery(search, resolveCode)` is pure and lives in `sim.js`. `CODE@N` values are resolved
+  through the roster.
+
+---
+
+*(Build notes of the previous build, v3 broadcast, `704c096`, kept unchanged for history.)*
+
 # Pit Wall — Build notes (v3: broadcast race screen)
 
 **Task:** `tasks/in-progress/16-developer-build-broadcast.md`
