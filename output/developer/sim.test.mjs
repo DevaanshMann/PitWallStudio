@@ -1,6 +1,6 @@
 // Pit Wall simulation tests (brief #3). Run: node output/developer/sim.test.mjs
 // Built from: tasks/in-progress/23-developer-build-weekend.md (Model match criterion),
-//   output/race-engineer/model-spec-v6.md, worked-example-v4.md (+ worked_example_v4.py output),
+//   output/race-engineer/model-spec-v7.md, worked-example-v5.md (+ worked_example_v5.py output),
 //   params-v3.json, design-doc-v8.md §5 and §7 (AI rules, classification, score).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

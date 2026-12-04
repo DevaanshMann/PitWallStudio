@@ -1,11 +1,12 @@
 // Pit Wall — pure race simulation (brief #3, 12-car race weekend). No rendering and no page access.
 // Built from: tasks/in-progress/23-developer-build-weekend.md,
-//   output/race-engineer/model-spec-v6.md (physics, flags, incidents, interface names, test overrides),
-//   output/race-engineer/params-v3.json (copied to params.json), worked-example-v4.md, track-mapping-v2.md,
+//   output/race-engineer/model-spec-v7.md (physics, flags, incidents, interface names, test overrides, rulings
+//   M-1…M-9), output/race-engineer/params-v3.json (copied to params.json), worked-example-v5.md, track-mapping-v2.md,
 //   output/game-designer/design-doc-v8.md §2 (tick order), §3.6a + Appendix C M1 (roster), §5 (AI rules),
 //   §7 (classification RULE, target, points, score).
 // Every physics number comes from `params`. DESIGN holds game rules copied from the design doc, not physics.
-// Assumptions where the documents leave room are listed in BUILD_NOTES.md ("Model interpretations").
+// Interpretations M-1…M-9 are listed in BUILD_NOTES.md and were ruled on in model-spec-v7 (M-1 corrected wording,
+// same draw tape as built; M-2…M-9 confirmed).
 (function (root) {
   'use strict';
 
@@ -498,7 +499,7 @@
 
   // Fixed-layout reference draws for lap n: per slot (0–11, every slot every lap) noise, mechanical,
   // puncture and puncture-DNF uniforms, then the five neutralisation uniforms. The count never depends on
-  // race state, so overrides add, skip and reorder no draws (BUILD_NOTES M-1).
+  // race state, so overrides add, skip and reorder no draws (model-spec-v7 M-1 seeded draw tape).
   function drawLap(race_state, params) {
     const rng = race_state.rng;
     const r = params.lap_noise_range_s;
