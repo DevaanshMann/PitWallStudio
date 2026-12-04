@@ -1,5 +1,54 @@
 # Pit Wall — Build notes (v4: race weekend, brief #3)
 
+## Task 43 (v4.2): Fixed: boss playtest #1, #2
+
+**Task:** `tasks/done/43-developer-fix-weekend-v3.md`. **Inputs:** the boss's playtest reports (quoted in task 43),
+`output/game-designer/design-doc-v10.md`, `output/race-engineer/model-spec-v8.md` (approved set unchanged since task 39).
+**Commits:** `98f06a4` (both fixes, checks and sweep) · notes commit.
+
+- **Fixed: boss playtest #1 (suggestion text overlap).** `game.js` toggled the state class `box` on `#suggestion-text`.
+  That collided with the layout class `.box { position: absolute; … }`, so the text left the flex row and covered the
+  label and SET TYRE. The state class is now `advise-stop` (`game.js`, with the `style.css` rule
+  `.sugg-text.advise-stop` keeping the design amber).
+  - **Check U1** (`accept-weekend.mjs`): `?seed=42&incidents=off`, Soft start, paused at the lap-14 boundary, where
+    the model advises "Box lap 15 for Hard". It asserts that the text, label and SET TYRE boxes are pairwise
+    non-intersecting, that the text's computed `position` is not `absolute`, and that its colour is rgb(255, 176, 32).
+- **Fixed: boss playtest #2 (retired car label on the map).** `map.js` hid a retired car's `<g>` with
+  `visibility="hidden"`, but the label `<text>` kept its own `visibility="visible"`, which wins in SVG. The group now
+  gets `display="none"`, which removes every child from rendering, and the label is also set hidden.
+  - **Check U2:** `?seed=42&dnf=11@10&incidents=off` (KER retires after lap 10). On every animation frame of laps
+    11–20 (about 1,450), KER's dot, hole and label must have no rendered box with visible computed style. The tower
+    still shows KER as `OUT`.
+- **Both checks fail on `2b186b8`.** They were run against `git archive 2b186b8` with
+  `PITWALL_BASE=file://…/index.html ONLY=U1,U2 node tools/accept-weekend.mjs`; the log is
+  `tools/u-checks-on-2b186b8.log`:
+  ```
+  FAIL U1 Stop-advising suggestion: text, label and SET TYRE do not overlap; text not absolute; amber — … position absolute; … overlapping pairs: text×label, text×button
+  FAIL U2 Retired car (KER, dnf=11@10): no dot, hole or label rendered on the map on any later frame — 1452 frames, laps 11–20; frames with a visible KER element: 1452 (first: lap 11, label true "KER", dot false, hole false)
+  ```
+- **Regression sweep: `tools/class-sweep.mjs`** (new, run with the node tests, exits 1 on a clash).
+  - **What it collects:**
+    - every run-time class: `classList` add/toggle/remove, every `className =` site (11 sites, each resolved to its
+      element and values; the script fails if a new site appears), and interpolated template class values;
+    - every layout class: a class that is the whole last compound of a `style.css` selector in a rule with layout
+      properties.
+  - **Result on this build:** no clash (PASS). Five run-time classes match layout classes, but each is the element's
+    own class in `index.html` being re-set (`box` and `b-flag` on `#flag-banner`, `overlay` on both overlays,
+    `speaker` on `#radio-speaker`), so they are intended. Scoped rules such as `.popup.shown`, `.tyre-card.selected`
+    and `.chart svg` are not layout classes for a state class.
+  - **Result on `2b186b8`:** exactly one clash, `.box (game.js classList on #suggestion-text) is a layout class: .box`.
+- **Golden reference: unchanged.** No sim change; `golden.test.mjs` still finds 240/240 races identical.
+- **Re-check (all logs regenerated in `tools/`):**
+  - `node-tests.log`: seven files, all exit 0, 122 PASS.
+  - `accept-browser.log`: 14 PASS, exit 0.
+  - `accept-broadcast.log`: 19 PASS, exit 0.
+  - `accept-weekend.log`: 25 PASS (W1–W14, R24, U1, U2), 0 BLOCKED, exit 0.
+  - No console errors or network requests in any browser run.
+  - W4: 1280 × 800 with no scroll.
+  - Race length at Normal: 150.8 s.
+
+---
+
 ## Task 39 (v4.1): Fixed: #1 (review 24); W9 (design v10)
 
 **Task:** `tasks/done/39-developer-fix-weekend-v2.md`. **Inputs:** `reviews/24-review-developer-v1.md`,
