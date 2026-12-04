@@ -279,7 +279,7 @@ async function b4() {
     const intOk = int.every((r, i) => i === 0 ? r.cells[6] === 'LEAD' && gap[0].cells[6] === 'LEAD'
       : Math.abs(num(r.cells[6]) - (num(gap[i].cells[6]) - (i === 1 ? 0 : num(gap[i - 1].cells[6])))) <= 0.11);
     const looks = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr => { const chip = tr.querySelector('.chip');
-      const st = getComputedStyle(tr.querySelector('td.stripe-cell .stripe')); const box = tr.getBoundingClientRect();
+      const st = getComputedStyle(tr.querySelector('td.stripe-cell .stripe')); const r = tr.getBoundingClientRect(); const t = document.querySelector('.b-tower').getBoundingClientRect(); const box = { top: r.top - t.top + 84, bottom: r.bottom - t.top + 84 };
       return { letter: chip.textContent, bg: getComputedStyle(chip).backgroundColor, radius: getComputedStyle(chip).borderRadius,
         stripeColour: st.backgroundColor, stripeImage: st.backgroundImage, slot: Number(tr.dataset.slot), top: box.top, bottom: box.bottom }; })`);
     const tyreRgb = { S: 'rgb(229, 72, 77)', M: 'rgb(255, 210, 63)', H: 'rgb(241, 244, 248)' };
@@ -294,7 +294,7 @@ async function b4() {
       headStart === 'INT' && head1 === 'INT' && head2 === 'GAP' && head3 === 'INT' && intOk && looksOk && allVisible,
       `header at start ${headStart}; at lap 30: ${head1} → G → ${head2} → G → ${head3}; INT = GAP difference to car ahead for all rows (±0.11 rounding): ${intOk}; ` +
       `INT ${JSON.stringify(int.map((r) => r.cells[6]))} GAP ${JSON.stringify(gap.map((r) => r.cells[6]))}; icons/stripes correct: ${looksOk}; ` +
-      `${looks.length} rows inside the tower box (y 84–604): ${allVisible}; stripes ${JSON.stringify(looks.slice(0, 2).map((l) => l.stripeImage === 'none' ? l.stripeColour : l.stripeImage))}…`);
+      `${looks.length} rows inside the tower box (y 84–604, measured from the tower box): ${allVisible}; stripes ${JSON.stringify(looks.slice(0, 2).map((l) => l.stripeImage === 'none' ? l.stripeColour : l.stripeImage))}…`);
   });
 }
 
