@@ -1,5 +1,11 @@
 # Pit Wall — Build notes (v4: race weekend, brief #3)
 
+**Task 39 (in progress):** Fixed: W9 (design v10). Fixed: #1 (review 24) is Part 2, waiting for model v8.
+- **W9 / design-doc-v10 §3.2b:** the race control log now orders a boundary's lines, top to bottom, as FASTEST LAP,
+  flag, RETIRED, PIT, PUNCTURE (`game.js` `logBoundary`). The W9 check is literal again (the RETIRED line is the top
+  line at the lap-15 boundary), and the BLOCKED path is removed from `tools/accept-weekend.mjs`. ONLY=W9 run: PASS.
+  Interpretation P-3 below is superseded. The full test re-run is done at the end of task 39.
+
 **Task:** `tasks/done/23-developer-build-weekend.md`
 **Inputs (approved set listed in task 23):**
 - Model: `output/race-engineer/model-spec-v7.md` (APPROVED, `reviews/34-review-race-engineer-v4.md`; it supersedes v6,

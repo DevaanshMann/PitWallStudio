@@ -1,7 +1,8 @@
 // Pit Wall — rendering, input and real-time clock. All race maths lives in sim.js; map positions in
 // mapping.js; pop-up rules and the roster in broadcast.js; sound in audio.js; the SVG map in map.js.
 // Built from: tasks/in-progress/23-developer-build-weekend.md, output/game-designer/design-doc-v8.md
-//   §2 (tick order and speeds), §3.1 (briefing), §3.1b (grid), §3.2/§3.2a–c (dashboard, banner, log, car
+//   §2 (tick order and speeds), §3.1 (briefing), §3.1b (grid), §3.2/§3.2a–c (dashboard, banner, log order per
+//   design-doc-v10 §3.2b, car
 //   panel, pit call, suggestion), §3.3 (overlays), §3.4 (results and charts), §3.7a (tower), §3.8a (pop-ups),
 //   §3.9/§3.9a (radio lines), §4 (controls), §6 (events), §7 (scoring), §10/§10a (motion), §13.0 (hooks, QA).
 (function () {
@@ -481,21 +482,20 @@
     if (ui.log.length > LOG_KEEP) ui.log.length = LOG_KEEP;
   }
 
-  // Entries for boundary N, pushed in the order things happened (RETIRED, PUNCTURE, PIT, flag, FASTEST LAP),
-  // so that newest-first shows them top to bottom as FASTEST LAP, flag, PIT, PUNCTURE, RETIRED.
+  // Entries for boundary N, pushed in the order things happened (PUNCTURE, PIT, RETIRED, flag, FASTEST LAP), so that
+  // newest-first shows them top to bottom as FASTEST LAP, flag, RETIRED, PIT, PUNCTURE (design-doc-v10 §3.2b; the
+  // model retires a car after that lap's stop and puncture accounting).
   function logBoundary(race, events, items, N) {
     const coming = N + 1;
-    const punct = events.filter((e) => e.type === 'puncture');
-    const dnfSlots = race.cars.filter((c) => c.dnf_lap === N).map((c) => c.slot);
-    for (const slot of dnfSlots) {
-      logEntry(N, 'RETIRED', `${code(slot)}${slot === ME ? ' ►' : ''} ${surname(slot)} — ${ui.dnfReason[slot]}. Out on lap ${N}.`, slot);
-    }
-    for (const e of punct) {
+    for (const e of events.filter((x) => x.type === 'puncture')) {
       logEntry(N, 'PUNCTURE', `${code(e.slot)}${e.slot === ME ? ' ►' : ''} ${surname(e.slot)} — puncture on ${label(e.old_compound)}. ${e.puncture_dnf ? 'Out.' : 'Pitting.'}`, e.slot);
     }
     for (const e of events.filter((x) => x.type === 'pit_stop')) {
       const suffix = isNeutral(race, e.lap) ? ` (${Sim.flagForLap(race, e.lap)})` : '';
       logEntry(N, 'PIT', `${code(e.slot)}${e.slot === ME ? ' ►' : ''} ${label(e.old_compound)} → ${label(e.new_compound)} · ${e.pit_loss_s.toFixed(1)} s${suffix}`, e.slot);
+    }
+    for (const slot of race.cars.filter((c) => c.dnf_lap === N).map((c) => c.slot)) {
+      logEntry(N, 'RETIRED', `${code(slot)}${slot === ME ? ' ►' : ''} ${surname(slot)} — ${ui.dnfReason[slot]}. Out on lap ${N}.`, slot);
     }
     if (!race.finished) {
       const sc = events.find((e) => e.type === 'sc_deploy');

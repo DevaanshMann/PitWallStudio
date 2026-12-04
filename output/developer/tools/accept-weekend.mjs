@@ -1,5 +1,5 @@
 // Build verification tool (not part of the game). Run: node output/developer/tools/accept-weekend.mjs
-// Runs design-doc-v8 §13.1 race-weekend acceptance tests W1–W14 against output/developer/index.html in headless
+// Runs design-doc-v8 §13.1 race-weekend acceptance tests W1–W14 (W9 per design-doc-v10) against output/developer/index.html in headless
 // Chrome (file://) at a 1280×800 viewport (DPR 1), plus the task-23 "1280×800" criterion.
 // Expected values come from the model (sim.js run in Node with the same inputs), params.json or the design
 // text, never from the page under test. Every check asserts measured values; a test that throws records FAIL.
@@ -20,9 +20,6 @@ const code = (slot) => B.ROSTER[slot].code;
 const results = [];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 function record(test, pass, evidence) { results.push({ test, pass, evidence }); log(pass ? 'PASS' : 'FAIL', test, '—', evidence); }
-// A design conflict found by a test: neither PASS nor FAIL; listed in the summary and in task 23 Blockers.
-const blockedList = [];
-function blocked(test, evidence) { blockedList.push({ test, evidence }); log('BLOCKED', test, '—', evidence); }
 
 const txt = (id) => `document.getElementById('${id}').innerText`;
 const visible = (id) => `!document.getElementById('${id}').hidden`;
@@ -401,7 +398,8 @@ async function w9() {
     const at = (boundary) => snaps.filter((s) => s.counter === boundary + 1).pop();
     const s15 = at(15); const s19 = at(19); const s20 = at(20); const s25 = at(25);
     // Lines of one boundary sit above older ones; the §3.2b in-boundary order (top to bottom).
-    const RANK = { 'FASTEST LAP': 0, 'SAFETY CAR': 1, VSC: 1, 'GREEN FLAG': 1, PIT: 2, PUNCTURE: 3, RETIRED: 4 };
+    // design-doc-v10 §3.2b (v9 order): FASTEST LAP, flag, RETIRED, PIT, PUNCTURE.
+    const RANK = { 'FASTEST LAP': 0, 'SAFETY CAR': 1, VSC: 1, 'GREEN FLAG': 1, RETIRED: 2, PIT: 3, PUNCTURE: 4 };
     const cat = (l) => Object.keys(RANK).find((k) => l.replace(/^L\d+ /, '').startsWith(k));
     let orderOk = true; let maxVisible = 0; let earlyFl = false;
     for (const s of snaps) {
@@ -412,37 +410,18 @@ async function w9() {
       }
       if (s.lines.some((l) => /^L[12] FASTEST LAP/.test(l))) earlyFl = true;
     }
-    // W9 says the RETIRED line is the top line at the lap-15 boundary. When another car also pits on lap 15, §3.2b
-    // (normative) puts that boundary's PIT line above RETIRED, so the check is: RETIRED is the top line of the
-    // boundary apart from lines §3.2b ranks above it (FASTEST LAP, flag, PIT). BUILD_NOTES, interpretation P-3.
     const b15 = s15.lines.filter((l) => /^L1[56] /.test(l));
-    const iR = b15.findIndex((l) => l.startsWith('L15 RETIRED'));
-    const top15 = iR >= 0 && b15.slice(0, iR).every((l) => RANK[cat(l)] < RANK.RETIRED) ? b15[iR] : b15[0];
+    const top15 = s15.lines[0];
     const sc19 = s19.lines[0];
     const pit20 = s20.lines.filter((l) => /^L20 PIT/.test(l));
     const iP = s25.lines.findIndex((l) => l.startsWith('L25 PUNCTURE OKA Okafor — puncture on'));
     const iPit = s25.lines.findIndex((l) => l.startsWith('L25 PIT OKA'));
     const b25 = s25.lines.filter((l) => l.startsWith('L25') || l.startsWith('L26'));
     const ranks = b25.map(cat).map((k) => RANK[k]);
-    // Lap-15 stops in the model (same URL inputs, player boxes on SC lap 20 like the page).
-    const r15 = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed: 42 }, { incidents_off: true, force_sc_start_lap: 20, force_dnf: { slot: 6, lap: 15 }, force_puncture: { slot: 1, lap: 25 } });
-    let stops15 = 0;
-    while (r15.lap < 15) stops15 = Sim.stepRaceLap(r15, params).events.filter((e) => e.type === 'pit_stop').length;
-    const retiredVisible = top15 === 'L15 RETIRED BAT Batista — mechanical. Out on lap 15.';
-    if (retiredVisible) {
-      record('W9 bullet 1: lap-15 boundary top line is the RETIRED line', true, `"${top15}"`);
-    } else if (stops15 >= 7 && b15.length === 7 && b15.every((l) => cat(l) === 'PIT')) {
-      // Design conflict, not a pass: §3.2b orders PIT above RETIRED and shows 7 lines, so with 7+ lap-15 stops the
-      // RETIRED line is stored but not visible. Reported to the producer (task 23 Blockers).
-      blocked('W9 bullet 1: lap-15 boundary top line is the RETIRED line',
-        `the model has ${stops15} pit stops on lap 15 for this URL; §3.2b ranks PIT above RETIRED and the log shows 7 lines, so the visible lines are ${JSON.stringify(b15)} and the RETIRED line is entry ${stops15 + 1}`);
-    } else {
-      record('W9 bullet 1: lap-15 boundary top line is the RETIRED line', false, `lap-15 boundary ${JSON.stringify(b15)}; model lap-15 stops ${stops15}`);
-    }
-    record('W9 Race control log (bullets 2–6)',
+    record('W9 Race control log (design v10)', top15 === 'L15 RETIRED BAT Batista — mechanical. Out on lap 15.' &&
       /^L20 SAFETY CAR Deployed — incident on track\. Pit loss 12\.0 s\.$/.test(sc19) && pit20.length >= 1 && pit20.every((l) => l.endsWith('(SC)')) &&
       iP >= 0 && /Pitting\.$/.test(s25.lines[iP]) && iPit >= 0 && iPit < iP && ranks.every((r, i) => i === 0 || r >= ranks[i - 1]) && orderOk && maxVisible <= 7 && !earlyFl,
-      `lap-19 boundary top "${sc19}"; lap-20 PIT lines ${JSON.stringify(pit20)}; lap-25 boundary ${JSON.stringify(b25)}; ` +
+      `lap-15 boundary top line "${top15}" (boundary ${JSON.stringify(b15)}); lap-19 boundary top "${sc19}"; lap-20 PIT lines ${JSON.stringify(pit20)}; lap-25 boundary ${JSON.stringify(b25)}; ` +
       `newest first in every snapshot: ${orderOk}; max visible lines ${maxVisible}; FASTEST LAP before lap 3: ${earlyFl}`);
   });
 }
@@ -646,5 +625,4 @@ for (const group of GROUPS) await Promise.all(group.filter(([n]) => !only || onl
 
 console.log('\nSUMMARY');
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.test}`);
-for (const r of blockedList) console.log(`BLOCKED  ${r.test}`);
 process.exit(results.length > 0 && results.every((r) => r.pass) ? 0 : 1);
