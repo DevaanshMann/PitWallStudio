@@ -1,0 +1,6 @@
+19:19:10 FAIL U1 Stop-advising suggestion: text, label and SET TYRE do not overlap; text not absolute; amber — "Box lap 15 for Hard" (action box); position absolute; colour rgb(255, 176, 32); boxes {"text":[939,531.203125,1069.078125,550.796875],"label":[939,532.59375,1010.015625,549.390625],"button":[1018.015625,527,1106.015625,555]}; overlapping pairs: text×label, text×button
+19:19:24 FAIL U2 Retired car (KER, dnf=11@10): no dot, hole or label rendered on the map on any later frame — 1452 frames, laps 11–20; frames with a visible KER element: 1452 (first: lap 11, label true "KER", dot false, hole false); tower INT/GAP cell "OUT"
+
+SUMMARY
+FAIL  U1 Stop-advising suggestion: text, label and SET TYRE do not overlap; text not absolute; amber
+FAIL  U2 Retired car (KER, dnf=11@10): no dot, hole or label rendered on the map on any later frame

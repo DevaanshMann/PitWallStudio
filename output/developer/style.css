@@ -246,7 +246,7 @@ tr.loss { animation: loss 1s ease-out; }
 @keyframes fade-violet { to { background: transparent; } }
 .sugg-label { color: var(--amber); font-weight: 700; font-size: 12px; flex: none; }
 .sugg-text { font-weight: 700; color: var(--text); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sugg-text.box { color: var(--amber); }
+.sugg-text.advise-stop { color: var(--amber); }
 .set-tyre { width: 88px; height: 28px; font-size: 12px; flex: none; padding: 0; }
 .next-tyre { left: 12px; top: 84px; width: 336px; height: 40px; display: flex; align-items: center; gap: 8px; }
 .next-tyre button { width: 40px; height: 32px; padding: 0; }

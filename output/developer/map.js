@@ -108,7 +108,13 @@
         Math.hypot(xy[ahead][0] - xy[slot][0], xy[ahead][1] - xy[slot][1]) < STYLE.labelMinDistance);
     });
 
-    for (const car of race.cars) map.dots[car.slot].g.setAttribute('visibility', car.is_active ? 'visible' : 'hidden');
+    // Retired cars leave the map (§3.6a). display="none" on the group removes every child from rendering; a child's
+    // own visibility="visible" (the label) would override a hidden parent's visibility (task 43, boss playtest #2).
+    for (const car of race.cars) {
+      const d = map.dots[car.slot];
+      d.g.setAttribute('display', car.is_active ? 'inline' : 'none');
+      if (!car.is_active) d.text.setAttribute('visibility', 'hidden');
+    }
     for (const c of placed.cars) {
       const d = map.dots[c.slot];
       const [x, y] = xy[c.slot];

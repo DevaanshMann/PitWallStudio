@@ -839,7 +839,7 @@
         }
         el.textContent = text;
       }
-      el.classList.toggle('box', s.action !== 'stay_out');
+      el.classList.toggle('advise-stop', s.action !== 'stay_out'); // state class; never a layout class name (task 43)
       $('btn-set-tyre').hidden = s.action === 'stay_out';
     }
     $('next-tyre-buttons').innerHTML = softness.map((cc, k) =>

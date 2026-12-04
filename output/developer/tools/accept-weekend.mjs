@@ -14,7 +14,8 @@ const require = createRequire(import.meta.url);
 const Sim = require('../sim.js');
 const B = require('../broadcast.js');
 const params = JSON.parse(readFileSync(new URL('../params.json', import.meta.url), 'utf8'));
-const BASE = new URL('../index.html', import.meta.url).href;
+// PITWALL_BASE=file:///…/index.html runs the same checks against another build (used to show U1/U2 fail on 2b186b8).
+const BASE = process.env.PITWALL_BASE || new URL('../index.html', import.meta.url).href;
 const ME = B.PLAYER_SLOT;
 const code = (slot) => B.ROSTER[slot].code;
 
@@ -644,12 +645,58 @@ async function r24() {
   });
 }
 
+// ---------- U1 Suggestion line layout when it advises a stop (boss playtest #1, task 43) ----------
+// ?seed=42&incidents=off, Soft start: at the lap-14 boundary the model advises "Box lap 15 for Hard" (as in W10).
+async function u1() {
+  await withPage(9623, '?seed=42&incidents=off', async (p) => {
+    await start(p, { tyre: 'soft', fast: true });
+    await until(p, `${lapNow} === 15`);
+    await p.eval(`document.getElementById('btn-pause').click()`);
+    const m = await p.eval(`(() => { const r = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+      const t = document.getElementById('suggestion-text');
+      return { text: t.textContent, action: window.PitWallQA.suggestion.action, pos: getComputedStyle(t).position, colour: getComputedStyle(t).color,
+        boxes: { text: r(t), label: r(document.querySelector('#suggestion .sugg-label')), button: r(document.getElementById('btn-set-tyre')) } }; })()`);
+    const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const area = (a) => (a[2] - a[0]) * (a[3] - a[1]);
+    const { text, label, button } = m.boxes;
+    const overlaps = [['text', 'label', hit(text, label)], ['text', 'button', hit(text, button)], ['label', 'button', hit(label, button)]].filter((x) => x[2]).map((x) => `${x[0]}×${x[1]}`);
+    record('U1 Stop-advising suggestion: text, label and SET TYRE do not overlap; text not absolute; amber',
+      m.action === 'box' && m.text === 'Box lap 15 for Hard' && [text, label, button].every((b) => area(b) > 0) && overlaps.length === 0 &&
+        m.pos !== 'absolute' && m.colour === 'rgb(255, 176, 32)',
+      `"${m.text}" (action ${m.action}); position ${m.pos}; colour ${m.colour}; boxes ${JSON.stringify(m.boxes)}; overlapping pairs: ${overlaps.join(', ') || 'none'}`);
+  });
+}
+
+// ---------- U2 Retired car leaves the map completely (boss playtest #2, task 43) ----------
+// ?seed=42&dnf=11@10&incidents=off: KER (slot 11) retires after lap 10. Every frame from the lap-10 boundary to lap 20
+// must render no part of KER's marker (dot, hole, label): computed visibility hidden, display none, or no box.
+async function u2() {
+  await withPage(9624, '?seed=42&dnf=11@10&incidents=off', async (p) => {
+    await start(p, { fast: true });
+    await until(p, `${lapNow} === 10`);
+    await startRecorder(p, `(() => { const g = document.querySelector('#map g.car[data-slot="11"]');
+      const shown = (el) => { if (!el || !el.isConnected) return false; const cs = getComputedStyle(el); const b = el.getBoundingClientRect();
+        return cs.visibility !== 'hidden' && cs.display !== 'none' && b.width > 0 && b.height > 0; };
+      return { lap: ${lapNow}, label: shown(g && g.querySelector('.label')), dot: shown(g && g.querySelector('.dot')), hole: shown(g && g.querySelector('.hole')),
+        text: g && g.querySelector('.label') ? g.querySelector('.label').textContent : null }; })()`);
+    await until(p, `${lapNow} === 21`);
+    const frames = (await stopRecorder(p)).filter((f) => f.lap >= 11);
+    const before = frames.length;
+    const shown = frames.filter((f) => f.label || f.dot || f.hole);
+    const towerOut = await p.eval(`(() => { const tr = document.querySelector('#tower-body tr[data-slot="11"]'); return tr ? tr.cells[6].innerText.trim() : null; })()`);
+    record('U2 Retired car (KER, dnf=11@10): no dot, hole or label rendered on the map on any later frame',
+      before > 50 && shown.length === 0 && towerOut === 'OUT',
+      `${before} frames, laps 11–20; frames with a visible KER element: ${shown.length}${shown.length ? ` (first: lap ${shown[0].lap}, label ${shown[0].label} "${shown[0].text}", dot ${shown[0].dot}, hole ${shown[0].hole})` : ''}; tower INT/GAP cell "${towerOut}"`);
+  });
+}
+
 const guard = (name, fn) => fn().catch((e) => record(`${name} (error)`, false, (e.stack || e.message).split('\n').slice(0, 2).join(' ')));
 const GROUPS = [
   [['W1', w1], ['W2', w2], ['W3', w3], ['W5', w5]],
   [['W4', w4], ['W6', w6], ['W8', w8], ['W9', w9]],
   [['W7', w7], ['W10', w10], ['W12', w12]],
   [['W11', w11], ['W13', w13], ['W14', w14], ['R24', r24]],
+  [['U1', u1], ['U2', u2]],
 ];
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 for (const group of GROUPS) await Promise.all(group.filter(([n]) => !only || only.includes(n)).map(([n, f]) => guard(n, f)));
