@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pit Wall</title>
+  <meta name="description" content="Be the race strategist: call tyres and pit stops lap by lap against rival teams.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>PIT WALL</div>
+    <div class="appbar-right">
+      <button class="ghost" id="help-btn" type="button">How to play</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. Team & circuit -->
+    <section id="screen-setup" class="screen">
+      <div class="intro">
+        <h1>You run the strategy.</h1>
+        <p>Pick a team and a circuit. You choose tyres, fuel and when to pit &mdash; the drivers do the rest.</p>
+      </div>
+      <h2 class="section-title">1 &middot; Choose your team</h2>
+      <div id="team-grid" class="card-grid teams"></div>
+      <h2 class="section-title">2 &middot; Choose the circuit</h2>
+      <div id="track-grid" class="card-grid tracks"></div>
+      <div class="actions"><button id="to-brief" class="primary" type="button">Strategy briefing &rarr;</button></div>
+    </section>
+
+    <!-- 2. Pre-race briefing -->
+    <section id="screen-brief" class="screen" hidden>
+      <div class="brief-head">
+        <div>
+          <div class="eyebrow" id="brief-place"></div>
+          <h1 id="brief-title"></h1>
+        </div>
+        <button class="ghost" id="back-setup" type="button">&larr; Change team / circuit</button>
+      </div>
+      <div class="facts" id="brief-facts"></div>
+      <div class="brief-grid">
+        <div class="panel">
+          <h3>Strategy planner</h3>
+          <p class="muted small" id="planner-note"></p>
+          <table class="planner" id="planner"></table>
+        </div>
+        <div class="panel">
+          <h3>Starting grid</h3>
+          <ol class="gridlist" id="gridlist"></ol>
+        </div>
+      </div>
+      <h2 class="section-title">Your cars</h2>
+      <div class="setup-cars" id="setup-cars"></div>
+      <div class="actions">
+        <label class="check"><input type="checkbox" id="opt-pause" checked> Pause on Safety Cars, rain and car problems</label>
+        <button id="start-race" class="primary" type="button">Lights out &rarr;</button>
+      </div>
+    </section>
+
+    <!-- 3. Race -->
+    <section id="screen-race" class="screen race" hidden>
+      <div class="racebar">
+        <div class="lapcount"><span class="lbl">LAP</span> <b id="lap-now">0</b><span class="dim">/<span id="lap-total">0</span></span></div>
+        <div class="flag" id="flag">GREEN</div>
+        <div class="cond" id="cond"></div>
+        <div class="speed" role="group" aria-label="Simulation speed">
+          <button type="button" id="pause-btn" class="pp" aria-label="Pause">❚❚</button>
+          <button type="button" data-speed="0.5">½×</button>
+          <button type="button" data-speed="1" class="on">1×</button>
+          <button type="button" data-speed="2">2×</button>
+          <button type="button" data-speed="4">4×</button>
+          <button type="button" data-speed="8">8×</button>
+        </div>
+      </div>
+      <div class="race-grid">
+        <div class="panel tower-panel">
+          <div class="tower-head"><span>Timing</span>
+            <button type="button" class="tiny" id="gap-mode">Interval</button></div>
+          <table class="tower" id="tower"></table>
+        </div>
+        <div class="center">
+          <div class="panel map-panel">
+            <canvas id="track" aria-label="Live track map"></canvas>
+            <div class="pause-banner" id="pause-banner" hidden>
+              <div class="pb-title" id="pb-title"></div>
+              <div class="pb-sub">Race paused &mdash; make your call, then press <kbd>Space</kbd> or ▶ to resume.</div>
+            </div>
+          </div>
+          <div class="panel radar-panel">
+            <div class="radar-head"><span>Weather radar</span><span class="muted small" id="wet-label"></span></div>
+            <div class="wetbar"><div class="wetfill" id="wet-fill"></div><i style="left:20%" title="Inters crossover"></i><i style="left:85%" title="Full wets crossover"></i></div>
+            <div class="radar" id="radar"></div>
+          </div>
+          <div class="panel log-panel">
+            <div class="radar-head"><span>Race control &amp; radio</span>
+              <label class="check small"><input type="checkbox" id="log-team"> Only my team &amp; race control</label></div>
+            <ul class="log" id="log"></ul>
+          </div>
+        </div>
+        <div class="drivers" id="driver-cards"></div>
+      </div>
+      <p class="hint">Keys: <kbd>Space</kbd> pause &middot; <kbd>1</kbd>/<kbd>2</kbd> box car 1/2 &middot; <kbd>←</kbd><kbd>→</kbd> speed</p>
+    </section>
+
+    <!-- 4. Results -->
+    <section id="screen-results" class="screen" hidden>
+      <div class="brief-head">
+        <div>
+          <div class="eyebrow" id="res-place"></div>
+          <h1 id="res-title">Race result</h1>
+        </div>
+        <div class="row-gap">
+          <button id="again" class="ghost" type="button">Race again</button>
+          <button id="new-race" class="primary" type="button">New race</button>
+        </div>
+      </div>
+      <div class="verdict" id="verdict"></div>
+      <div class="brief-grid">
+        <div class="panel">
+          <h3>Classification</h3>
+          <table class="results" id="results-table"></table>
+        </div>
+        <div class="panel">
+          <h3>Tyre strategies</h3>
+          <div class="strat-chart" id="strat-chart"></div>
+          <h3 class="mt">Your race, lap by lap</h3>
+          <div id="pos-chart" class="pos-chart"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="help">
+    <h2>How to play</h2>
+    <ul>
+      <li><b>You are the strategist.</b> You don't drive &mdash; you choose starting tyres, fuel load, pace mode and when to box.</li>
+      <li><b>Tyres:</b> <span class="chip S">S</span> Soft is fastest but wears quickest, <span class="chip M">M</span> Medium is the all-rounder, <span class="chip H">H</span> Hard is slow but lasts. Past ~62% wear a tyre falls off the <i>cliff</i> and loses seconds per lap; above 85% punctures become likely.</li>
+      <li><b>Rules:</b> in a dry race each car must use two different dry compounds, or it is disqualified. Using <span class="chip I">I</span> Inters or <span class="chip W">W</span> Wets waives the rule.</li>
+      <li><b>Pit stops</b> cost ~20&ndash;25s. Under a <b>Safety Car</b> the field is slow and bunched, so a stop costs roughly half; under a <b>VSC</b> a bit more than half. Box both cars on the same lap and the second one waits (double-stack).</li>
+      <li><b>Undercut:</b> pit before a rival and use fresh-tyre pace to jump them. <b>Overcut:</b> stay out on clear track while they're stuck in traffic. Overtaking difficulty varies by circuit.</li>
+      <li><b>Fuel:</b> every kg costs ~0.03s per lap. Under-fuel to be quicker, but you may need <i>Lift &amp; coast</i> to make the flag. A Safety Car saves fuel.</li>
+      <li><b>Pace mode:</b> <i>Push</i> is ~0.3s faster but wears tyres 35% quicker; <i>Lift &amp; coast</i> saves tyres and fuel.</li>
+      <li><b>Box calls</b> take effect when the car next crosses the line. Call it too late in the lap (past pit entry) and it happens a lap later.</li>
+      <li><b>Rain:</b> watch the radar. Inters beat slicks once the track is ~20% wet; full wets beat inters above ~85%.</li>
+      <li>The engineer's suggestion is based on clean-air pace. It doesn't see traffic or rivals &mdash; that's your job.</li>
+    </ul>
+    <form method="dialog"><button class="primary">Got it</button></form>
+  </dialog>
+
+  <script src="js/data.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
