@@ -528,7 +528,8 @@
 
     for (const e of events) if (e.type === 'test_override_error') ui.testOverrideErrors.push(e);
     for (const c of race.cars) if (c.dnf_lap === n) ui.dnfReason[c.slot] = B.reasonOf(events, c.slot);
-    ui.history.pos.push(me.is_active ? pos : null);
+    // §3.4: the position line ends at the retirement lap, at the place the car held on that lap.
+    ui.history.pos.push(me.is_active ? pos : wasActive ? prevPos : null);
     refreshAdvice();
 
     const playerDnf = wasActive && !me.is_active;
@@ -1064,7 +1065,7 @@
         `<text x="${x(lap)}" y="${y(p) - 7}" fill="#F1F4F8" font-size="9" text-anchor="middle">P</text>`;
     }
     if (!me.is_active) {
-      const p = ui.history.pos[me.dnf_lap - 1];
+      const p = ui.history.pos[me.dnf_lap];
       if (p !== null && p !== undefined) svg += `<text x="${x(me.dnf_lap)}" y="${y(p) + 4}" fill="#FF7A7A" font-size="12" font-weight="700" text-anchor="middle">✕</text>`;
     }
     svg += lapAxis(x, y(12) + 6, laps);

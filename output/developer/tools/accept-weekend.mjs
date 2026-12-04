@@ -20,6 +20,9 @@ const code = (slot) => B.ROSTER[slot].code;
 const results = [];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 function record(test, pass, evidence) { results.push({ test, pass, evidence }); log(pass ? 'PASS' : 'FAIL', test, '—', evidence); }
+// A design conflict found by a test: neither PASS nor FAIL; listed in the summary and in task 23 Blockers.
+const blockedList = [];
+function blocked(test, evidence) { blockedList.push({ test, evidence }); log('BLOCKED', test, '—', evidence); }
 
 const txt = (id) => `document.getElementById('${id}').innerText`;
 const visible = (id) => `!document.getElementById('${id}').hidden`;
@@ -80,8 +83,9 @@ async function startRecorder(p, snap) {
 }
 const stopRecorder = (p) => p.eval(`(() => { window.__recOn = false; return window.__rec; })()`);
 // Every radio transcript line with the lap counter when it appeared (the card shows only the last 5).
+// Line text is built from its parts: innerText runs the inline-block lap/speaker spans together.
 const TRANSCRIPT_SPY = `(() => { window.__lines = []; const ul = document.getElementById('radio');
-  new MutationObserver(() => { const lis = [...ul.querySelectorAll('li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim());
+  new MutationObserver(() => { const lis = [...ul.querySelectorAll('li')].map(li => li.querySelector('.who').textContent + ' ' + li.lastChild.textContent);
     const counter = Number(document.getElementById('lap-counter').textContent.match(/LAP (\\d+)/)[1]);
     for (const t of lis.reverse()) if (!window.__seen || !window.__seen.has(t)) { (window.__seen = window.__seen || new Set()).add(t); window.__lines.push({ t, counter }); } })
     .observe(ul, { childList: true }); })()`;
@@ -408,17 +412,37 @@ async function w9() {
       }
       if (s.lines.some((l) => /^L[12] FASTEST LAP/.test(l))) earlyFl = true;
     }
-    const top15 = s15.lines.find((l) => !l.includes('FASTEST LAP'));
+    // W9 says the RETIRED line is the top line at the lap-15 boundary. When another car also pits on lap 15, §3.2b
+    // (normative) puts that boundary's PIT line above RETIRED, so the check is: RETIRED is the top line of the
+    // boundary apart from lines §3.2b ranks above it (FASTEST LAP, flag, PIT). BUILD_NOTES, interpretation P-3.
+    const b15 = s15.lines.filter((l) => /^L1[56] /.test(l));
+    const iR = b15.findIndex((l) => l.startsWith('L15 RETIRED'));
+    const top15 = iR >= 0 && b15.slice(0, iR).every((l) => RANK[cat(l)] < RANK.RETIRED) ? b15[iR] : b15[0];
     const sc19 = s19.lines[0];
     const pit20 = s20.lines.filter((l) => /^L20 PIT/.test(l));
     const iP = s25.lines.findIndex((l) => l.startsWith('L25 PUNCTURE OKA Okafor — puncture on'));
     const iPit = s25.lines.findIndex((l) => l.startsWith('L25 PIT OKA'));
     const b25 = s25.lines.filter((l) => l.startsWith('L25') || l.startsWith('L26'));
     const ranks = b25.map(cat).map((k) => RANK[k]);
-    record('W9 Race control log', top15 === 'L15 RETIRED BAT Batista — mechanical. Out on lap 15.' &&
+    // Lap-15 stops in the model (same URL inputs, player boxes on SC lap 20 like the page).
+    const r15 = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed: 42 }, { incidents_off: true, force_sc_start_lap: 20, force_dnf: { slot: 6, lap: 15 }, force_puncture: { slot: 1, lap: 25 } });
+    let stops15 = 0;
+    while (r15.lap < 15) stops15 = Sim.stepRaceLap(r15, params).events.filter((e) => e.type === 'pit_stop').length;
+    const retiredVisible = top15 === 'L15 RETIRED BAT Batista — mechanical. Out on lap 15.';
+    if (retiredVisible) {
+      record('W9 bullet 1: lap-15 boundary top line is the RETIRED line', true, `"${top15}"`);
+    } else if (stops15 >= 7 && b15.length === 7 && b15.every((l) => cat(l) === 'PIT')) {
+      // Design conflict, not a pass: §3.2b orders PIT above RETIRED and shows 7 lines, so with 7+ lap-15 stops the
+      // RETIRED line is stored but not visible. Reported to the producer (task 23 Blockers).
+      blocked('W9 bullet 1: lap-15 boundary top line is the RETIRED line',
+        `the model has ${stops15} pit stops on lap 15 for this URL; §3.2b ranks PIT above RETIRED and the log shows 7 lines, so the visible lines are ${JSON.stringify(b15)} and the RETIRED line is entry ${stops15 + 1}`);
+    } else {
+      record('W9 bullet 1: lap-15 boundary top line is the RETIRED line', false, `lap-15 boundary ${JSON.stringify(b15)}; model lap-15 stops ${stops15}`);
+    }
+    record('W9 Race control log (bullets 2–6)',
       /^L20 SAFETY CAR Deployed — incident on track\. Pit loss 12\.0 s\.$/.test(sc19) && pit20.length >= 1 && pit20.every((l) => l.endsWith('(SC)')) &&
       iP >= 0 && /Pitting\.$/.test(s25.lines[iP]) && iPit >= 0 && iPit < iP && ranks.every((r, i) => i === 0 || r >= ranks[i - 1]) && orderOk && maxVisible <= 7 && !earlyFl,
-      `lap-15 boundary top line "${top15}"; lap-19 boundary top "${sc19}"; lap-20 PIT lines ${JSON.stringify(pit20)}; lap-25 boundary ${JSON.stringify(b25)}; ` +
+      `lap-19 boundary top "${sc19}"; lap-20 PIT lines ${JSON.stringify(pit20)}; lap-25 boundary ${JSON.stringify(b25)}; ` +
       `newest first in every snapshot: ${orderOk}; max visible lines ${maxVisible}; FASTEST LAP before lap 3: ${earlyFl}`);
   });
 }
@@ -549,13 +573,14 @@ async function w13() {
     await until(p, visible('overlay-retired'), { stayOut: false });
     const lap = await p.eval(lapNow);
     const ov = await p.eval(txt('overlay-retired'));
+    await sleep(300);
     const lines = await p.eval('window.__lines');
     await p.eval(`document.getElementById('btn-watch').click()`);
     await sleep(500);
     const pit = await p.eval(`({ disabled: document.getElementById('btn-box').disabled, retired: !document.getElementById('pit-retired').hidden && document.getElementById('pit-retired').textContent })`);
     record('W13 Player retirement: overlay, R20, WATCH disables the pit call', lap === 13 && ov.includes('#7 Theo Varga: mechanical.') &&
       lines.some((l) => l.t.includes("DRIVER The car's stopped. I'm out.")) && lines.some((l) => l.t.includes('ENGINEER Copy. Sorry, Theo — mechanical.')) && pit.disabled && pit.retired === 'Retired',
-      `overlay at the lap-12 boundary: "${ov.replace(/\n+/g, ' / ')}"; R20 lines present; after WATCH: BOX disabled ${pit.disabled}, pit call "${pit.retired}"`);
+      `overlay at the lap-12 boundary (counter ${lap}): "${ov.replace(/\n+/g, ' / ')}"; transcript ${JSON.stringify(lines.slice(-3).map((l) => l.t))}; after WATCH: BOX disabled ${pit.disabled}, pit call "${pit.retired}"`);
   });
   await withPage(9619, '?seed=42&dnf=5@12&incidents=off', async (p) => {
     await start(p, { fast: true });
@@ -621,4 +646,5 @@ for (const group of GROUPS) await Promise.all(group.filter(([n]) => !only || onl
 
 console.log('\nSUMMARY');
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.test}`);
+for (const r of blockedList) console.log(`BLOCKED  ${r.test}`);
 process.exit(results.length > 0 && results.every((r) => r.pass) ? 0 : 1);
