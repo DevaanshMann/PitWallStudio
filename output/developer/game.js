@@ -466,10 +466,8 @@
   // §2 step 6: rejoin preview (M9) and engineer suggestion (M10) for the running lap.
   function refreshAdvice() {
     const race = ui.race;
-    const cum = race.cars.map((c) => c.cum_s);
-    const grid = race.cars.map((c) => c.grid_position);
-    ui.rejoin = playerCar().is_active
-      ? Sim.rejoinPreview(cum, race.active_order, ME, race.flag_state, P, grid).rejoin_position : null;
+    // model-spec-v8: one-lap projection with the known AI box calls for the running lap.
+    ui.rejoin = playerCar().is_active && !race.finished ? Sim.rejoinPreview(race, P).rejoin_position : null;
     ui.suggestion = Sim.engineerSuggestion(race, P);
   }
 

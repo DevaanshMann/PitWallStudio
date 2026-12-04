@@ -1,5 +1,6 @@
 // Build verification tool (not part of the game). Run: node output/developer/tools/accept-weekend.mjs
-// Runs design-doc-v8 §13.1 race-weekend acceptance tests W1–W14 (W9 per design-doc-v10) against output/developer/index.html in headless
+// Runs design-doc-v8 §13.1 race-weekend acceptance tests W1–W14 (W9 per design-doc-v10), plus R24: the rejoin preview
+// under a same-lap VSC pit wave (review 24 fix #1, model-spec-v8, task 39) against output/developer/index.html in headless
 // Chrome (file://) at a 1280×800 viewport (DPR 1), plus the task-23 "1280×800" criterion.
 // Expected values come from the model (sim.js run in Node with the same inputs), params.json or the design
 // text, never from the page under test. Every check asserts measured values; a test that throws records FAIL.
@@ -251,7 +252,7 @@ async function w5() {
     const pos = await p.eval(`Number(document.querySelector('#tower-body tr.me').cells[1].innerText)`);
     // Model replica: same rejoin value.
     const race = replica({ seed: 42, overrides: { incidents_off: true }, laps: 9 });
-    const model = Sim.rejoinPreview(race.cars.map((x) => x.cum_s), race.active_order, ME, race.flag_state, params, race.cars.map((x) => x.grid_position)).rejoin_position;
+    const model = Sim.rejoinPreview(race, params).rejoin_position; // model-spec-v8 signature
     record('W5 Car panel and rejoin preview (lap 10)', cliffOk && /^1:\d\d\.\d{3}/.test(panel.last) && /^1:\d\d\.\d{3} \(L\d+\)$/.test(panel.best) && aheadOk && behindOk && rejoinOk &&
       panel.qa === model && Math.abs(pos - panel.qa) <= 1,
       `cliff marker at ${(panel.cliff / 218).toFixed(3)} of the bar (cliff/life ${(c.cliff_lap / c.stint_life_laps).toFixed(3)}); last "${panel.last}", best "${panel.best}"; ahead "${panel.ahead}" / behind "${panel.behind}" vs tower INT ${rows[i].cells[T.value]} / ${rows[i + 1].cells[T.value]}; ` +
@@ -613,12 +614,42 @@ async function w14() {
   record('W14 Same URL with and without reduced motion: identical classifications and times', red.cls === full.cls && JSON.parse(red.cls).length === 12, red.cls === full.cls ? 'identical' : `${red.cls}\n${full.cls}`);
 }
 
+// ---------- R24 Rejoin preview under a same-lap VSC pit wave (review 24 fix #1, model-spec-v8) ----------
+// ?seed=53&vsc=15&incidents=off, Normal, Soft start: at the lap-14 boundary the model already has 7 AI box calls
+// for VSC lap 15 (a Node search over seeds 1–3, 7, 42, 53 and VSC laps 8–30 found this the largest wave).
+// The dashboard's preview before the stop must be within the model's stated accuracy (±1 place, rejoin-accuracy-v8)
+// of the player's position straight after the stop, and must equal the model's own value.
+async function r24() {
+  await withPage(9622, '?seed=53&vsc=15&incidents=off', async (p) => {
+    await start(p, { tyre: 'soft', fast: true });
+    await until(p, visible('overlay-neutral'), { stayOut: false });
+    const before = await p.eval(`({ lap: ${lapNow}, qa: window.PitWallQA.rejoin, pit: document.getElementById('rejoin').innerText.replace(/\\s+/g, ' ').trim(),
+      overlay: document.getElementById('neutral-length').textContent, flag: window.PitWallQA.flag })`);
+    await p.eval(`document.getElementById('btn-neutral-box').click()`);
+    await until(p, `${lapNow} === 16`);
+    await p.eval(`document.getElementById('btn-pause').click()`);
+    const rows = await p.eval(towerRows);
+    const me = rows.find((r) => r.slot === ME);
+    const actual = Number(me.cells[T.pos]);
+    const pitted = rows.filter((r) => r.slot !== ME && r.cells[T.tags].includes('PIT')).map((r) => code(r.slot));
+    const race = replica({ seed: 53, tyre: 'soft', overrides: { incidents_off: true, force_vsc_start_lap: 15 }, laps: 14 });
+    const model = Sim.rejoinPreview(race, params).rejoin_position;
+    const calls = race.active_order.filter((s) => s !== ME && race.cars[s].box_call).length;
+    record('R24 Rejoin preview under a same-lap VSC pit wave: preview before the stop within ±1 of the position after it',
+      before.flag === 'vsc' && before.lap === 15 && calls === 7 && pitted.length === 7 && before.qa === model &&
+        before.pit === `Rejoin P${model} if you box now · loss ${params.vsc_pit_loss_s.toFixed(1)} s (VSC)` && before.overlay.endsWith(`Rejoin P${model} if you box`) &&
+        me.cells[T.tags].includes('PIT') && Math.abs(actual - before.qa) <= 1,
+      `?seed=53&vsc=15&incidents=off, Soft: at the lap-14 boundary (flag ${before.flag}) the model has ${calls} AI box calls; pit call "${before.pit}", overlay "${before.overlay}", ` +
+      `QA ${before.qa}, model ${model}; after BOX + RESUME, end of lap 15: ${pitted.length} AI PIT tags (${pitted.join(',')}), my position P${actual} (difference ${actual - before.qa})`);
+  });
+}
+
 const guard = (name, fn) => fn().catch((e) => record(`${name} (error)`, false, (e.stack || e.message).split('\n').slice(0, 2).join(' ')));
 const GROUPS = [
   [['W1', w1], ['W2', w2], ['W3', w3], ['W5', w5]],
   [['W4', w4], ['W6', w6], ['W8', w8], ['W9', w9]],
   [['W7', w7], ['W10', w10], ['W12', w12]],
-  [['W11', w11], ['W13', w13], ['W14', w14]],
+  [['W11', w11], ['W13', w13], ['W14', w14], ['R24', r24]],
 ];
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 for (const group of GROUPS) await Promise.all(group.filter(([n]) => !only || only.includes(n)).map(([n, f]) => guard(n, f)));

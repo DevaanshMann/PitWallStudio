@@ -1,7 +1,8 @@
 // Pit Wall — pure race simulation (brief #3, 12-car race weekend). No rendering and no page access.
 // Built from: tasks/in-progress/23-developer-build-weekend.md,
-//   output/race-engineer/model-spec-v7.md (physics, flags, incidents, interface names, test overrides, rulings
-//   M-1…M-9), output/race-engineer/params-v3.json (copied to params.json), worked-example-v5.md, track-mapping-v2.md,
+//   output/race-engineer/model-spec-v8.md (physics, flags, incidents, interface names, test overrides, rulings
+//   M-1…M-9, v8 rejoin preview), output/race-engineer/params-v3.json (copied to params.json), worked-example-v6.md,
+//   track-mapping-v2.md,
 //   output/game-designer/design-doc-v8.md §2 (tick order), §3.6a + Appendix C M1 (roster), §5 (AI rules),
 //   §7 (classification RULE, target, points, score).
 // Every physics number comes from `params`. DESIGN holds game rules copied from the design doc, not physics.
@@ -253,20 +254,60 @@
     return rows;
   }
 
-  // model-spec-v6 "Rejoin preview". The optional 6th argument supplies grid positions for the
-  // stable tie-break (lower qualifying grid position first).
-  function rejoinPreview(cum_s_by_slot, active_order, player_slot, flag_state, params, grid_position_by_slot) {
-    const projected_player_cum_s = cum_s_by_slot[player_slot] + pitLossForFlag(params, flag_state);
-    const myGrid = grid_position_by_slot ? grid_position_by_slot[player_slot] : Infinity;
-    let ahead = 0;
-    for (const slot of active_order) {
-      if (slot === player_slot) continue;
-      const t = cum_s_by_slot[slot];
-      if (t < projected_player_cum_s || (t === projected_player_cum_s && grid_position_by_slot &&
-          grid_position_by_slot[slot] < myGrid)) ahead += 1;
+  // model-spec-v8 "Rejoin preview" (review 24 fix #1). Called at the boundary after lap N, once the lap N+1 flag and
+  // the AI box calls for lap N+1 are set. Assumes the player boxes on lap N+1 and projects that one lap: expected
+  // green pace (noise at its mean 0, no incidents) × the lap N+1 flag multiplier, plus the flag's pit loss for the
+  // player and for every AI car with a known box call, then the GREEN / VSC / SC queue rule (M-4).
+  function rejoinPreview(race_state, params) {
+    const p = race_state.player_slot;
+    const n = race_state.lap + 1;
+    const flag = race_state.flag_state;
+    const mult = flag === 'SC' ? params.sc_lap_multiplier : flag === 'VSC' ? params.vsc_lap_multiplier : 1;
+    const order = race_state.active_order;
+    const cars = race_state.cars;
+    const fuel = fuelAtLap(params, n);
+    const loss = pitLossForFlag(params, flag);
+    const proj = new Map();
+    order.forEach((slot, i) => {
+      const car = cars[slot];
+      const ahead = i > 0 ? order[i - 1] : null;
+      const traffic = ahead !== null && car.cum_s - cars[ahead].cum_s < params.traffic_gap_s ? params.traffic_penalty_s_per_lap : 0;
+      const green = params.base_lap_s + params.compounds[car.tyre_compound].pace_offset_s +
+        tyreDegradation(params, car.tyre_compound, car.tyre_age_laps + 1) + fuel * params.fuel_effect_s_per_kg +
+        car.pace_offset_s + traffic;
+      const stops = slot === p || Boolean(car.box_call);
+      proj.set(slot, { start: car.cum_s, raw: car.cum_s + green * mult + (stops ? loss : 0), stops, grid: car.grid_position });
+    });
+    const byTime = (a, b) => proj.get(a).cum - proj.get(b).cum || proj.get(a).grid - proj.get(b).grid;
+    for (const x of proj.values()) x.cum = x.raw;
+    let result;
+    if (flag === 'SC') {
+      // Non-stoppers keep the lap-start order; stoppers join by raw time (after equal times); 0.75 s spacing.
+      const queue = [];
+      for (const slot of order) {
+        if (proj.get(slot).stops) continue;
+        queue.push({ slot, cum: queue.length ? queue[queue.length - 1].cum + params.sc_target_interval_s : proj.get(slot).raw });
+      }
+      for (const slot of order) {
+        if (!proj.get(slot).stops) continue;
+        let k = queue.findIndex((q) => q.cum > proj.get(slot).raw);
+        if (k < 0) k = queue.length;
+        queue.splice(k, 0, { slot, cum: proj.get(slot).raw });
+      }
+      queue.forEach((q, k) => { proj.get(q.slot).cum = k === 0 ? q.cum : proj.get(queue[k - 1].slot).cum + params.sc_target_interval_s; });
+      result = queue.map((q) => q.slot);
+    } else {
+      if (flag === 'VSC') {
+        const ref = order.find((slot) => !proj.get(slot).stops);
+        if (ref !== undefined) {
+          const inc = proj.get(ref).raw - proj.get(ref).start;
+          for (const x of proj.values()) if (!x.stops) x.cum = x.start + inc;
+        }
+      }
+      result = order.slice().sort(byTime);
     }
-    const rejoin_position = ahead + 1;
-    return { projected_player_cum_s, rejoin_position, rejoin_label: `P${rejoin_position}` };
+    const rejoin_position = result.indexOf(p) + 1;
+    return { projected_player_cum_s: proj.get(p).cum, rejoin_position, rejoin_label: `P${rejoin_position}` };
   }
 
   // model-spec-v6 "Engineer suggestion". `state` is either a race state (the player's car is used)

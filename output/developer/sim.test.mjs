@@ -1,6 +1,6 @@
 // Pit Wall simulation tests (brief #3). Run: node output/developer/sim.test.mjs
 // Built from: tasks/in-progress/23-developer-build-weekend.md (Model match criterion),
-//   output/race-engineer/model-spec-v7.md, worked-example-v5.md (+ worked_example_v5.py output),
+//   output/race-engineer/model-spec-v8.md, worked-example-v6.md (+ worked_example_v6.py output), rejoin-accuracy-v8.md,
 //   params-v3.json, design-doc-v8.md §5 and §7 (AI rules, classification, score).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -220,17 +220,66 @@ for (const [flag, ov, loss] of [['GREEN', {}, 23], ['SC', { force_sc_start_lap: 
   check(`${flag} stop on lap 20 costs ${loss} s`, e && e.lap === 20 && e.pit_loss_s === loss && e.old_compound === 'medium' && e.new_compound === 'hard');
 }
 
-// 8. Rejoin preview (worked-example-v4): cum 0, 8, …, 88; player P7 at 48 → GREEN P9, SC P8, VSC P9.
+// 8. Rejoin preview (model-spec-v8, worked-example-v6, rejoin-accuracy-v8; review 24 fix #1).
 {
-  const order = [0, 1, 2, 3, 4, 6, 5, 7, 8, 9, 10, 11]; // slot 5 (player) is P7
-  const cum = [];
-  order.forEach((s, i) => { cum[s] = 8 * i; });
-  const got = ['GREEN', 'SC', 'VSC'].map((f) => Sim.rejoinPreview(cum, order, 5, f, params));
-  check('rejoin preview GREEN/SC/VSC = P9/P8/P9 (projected 71/60/65 s)',
-    got.map((r) => r.rejoin_label).join('/') === 'P9/P8/P9' && got.map((r) => r.projected_player_cum_s).join('/') === '71/60/65',
-    got.map((r) => `${r.rejoin_label}@${r.projected_player_cum_s}`).join(' '));
-  const tie = Sim.rejoinPreview([0, 23, 0, 0, 0, 0], [1, 0], 0, 'GREEN', params, [5, 3]);
-  check('rejoin tie broken by lower grid position first', tie.rejoin_position === 2);
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  // Review 24 / worked-example-v6 case: seed 53, Normal, Soft start, lap-14 boundary, VSC lap 15, 7 known AI stops.
+  const st = Sim.createRace(params, { difficulty: 'normal', startCompound: 'soft', seed: 53 });
+  while (st.lap < 14) Sim.stepRaceLap(st, params);
+  const wave = st.active_order.filter((x) => x !== st.player_slot && st.cars[x].box_call).length;
+  const pred = Sim.rejoinPreview(st, params);
+  const br = clone(st);
+  Sim.setPlayerBox(br, 'medium');
+  Sim.stepRaceLap(br, params);
+  const actual = br.active_order.indexOf(st.player_slot) + 1;
+  check('lap-15 VSC pit wave (seed 53): 7 known AI stops, preview P4, actual P4', st.flag_state === 'VSC' && wave === 7 &&
+    pred.rejoin_label === 'P4' && actual === 4, `flag ${st.flag_state}, AI calls ${wave}, preview ${pred.rejoin_label}, actual P${actual}`);
+
+  // Same projection as the Race Engineer's reference implementation (rejoin_accuracy_v8.js), on every boundary of
+  // 60 seeded races (its 1,000-seed experiment is switched off with RACES=0 and its console output muted).
+  const saved = [process.env.RACES, console.log];
+  process.env.RACES = '0';
+  console.log = () => {};
+  const { rejoinPreviewV8 } = require('../race-engineer/rejoin_accuracy_v8.js');
+  console.log = saved[1];
+  if (saved[0] === undefined) delete process.env.RACES; else process.env.RACES = saved[0];
+  let same = 0; let total = 0;
+  const acc = { GREEN: [0, 0], SC: [0, 0], VSC: [0, 0] };
+  for (let seed = 0; seed < 60; seed++) {
+    const race = Sim.createRace(params, { difficulty: 'normal', startCompound: 'soft', seed });
+    while (!race.finished && race.lap < params.race_laps - 1) {
+      if (race.cars[race.player_slot].is_active) {
+        const mine = Sim.rejoinPreview(race, params);
+        const ref = rejoinPreviewV8(race, params);
+        total += 1;
+        if (mine.rejoin_position === ref.rejoin_position && Math.abs(mine.projected_player_cum_s - ref.projected_player_cum_s) < 1e-9) same += 1;
+        const b2 = clone(race);
+        Sim.setPlayerBox(b2, 'hard');
+        Sim.stepRaceLap(b2, params);
+        if (b2.cars[race.player_slot].is_active) {
+          const a = acc[race.flag_state];
+          a[0] += 1;
+          if (Math.abs(b2.active_order.indexOf(race.player_slot) + 1 - mine.rejoin_position) <= 1) a[1] += 1;
+        }
+      }
+      Sim.stepRaceLap(race, params);
+    }
+  }
+  check('rejoinPreview equals the reference projection on every boundary (60 races)', total > 2000 && same === total, `${same}/${total} identical`);
+  // Model's stated accuracy: ≥ 95 % within one place for every flag state.
+  const pct = (f) => (acc[f][0] ? (100 * acc[f][1]) / acc[f][0] : 0);
+  check('preview within 1 place of the actual position ≥ 95 % (GREEN, SC, VSC)', ['GREEN', 'SC', 'VSC'].every((f) => acc[f][0] > 50 && pct(f) >= 95),
+    ['GREEN', 'SC', 'VSC'].map((f) => `${f} ${acc[f][1]}/${acc[f][0]} (${pct(f).toFixed(2)} %)`).join(', '));
+
+  // SC queue rule: a stopper rejoins behind cars it now trails, then every interval is 0.75 s.
+  const sc = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed: 42 }, { incidents_off: true, force_sc_start_lap: 20 });
+  while (sc.lap < 19) Sim.stepRaceLap(sc, params);
+  const sp = Sim.rejoinPreview(sc, params);
+  const sb = clone(sc);
+  Sim.setPlayerBox(sb, 'hard');
+  Sim.stepRaceLap(sb, params);
+  check('SC lap: preview equals the actual position with incidents off', sp.rejoin_position === sb.active_order.indexOf(sc.player_slot) + 1,
+    `preview ${sp.rejoin_label}, actual P${sb.active_order.indexOf(sc.player_slot) + 1}`);
 }
 
 // 9. Engineer suggestion (worked-example-v4 cases).
