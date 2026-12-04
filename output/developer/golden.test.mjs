@@ -1,42 +1,46 @@
-// Golden check: the current sim.js must produce exactly the race results of the approved build.
+// Golden check: the current sim.js must produce exactly the race results of the brief #3 reference.
 // Run: node output/developer/golden.test.mjs
-// Built from: tasks/in-progress/16-developer-build-broadcast.md (golden-check criterion).
-// Reference: tools/golden/sim-ab33796.js, produced by
-//   git show ab33796:output/developer/sim.js > output/developer/tools/golden/sim-ab33796.js
-// Both modules run live with identical inputs; every lap time, stop and classification must be ===.
+// Built from: tasks/in-progress/23-developer-build-weekend.md (Old tests criterion) and
+//   tasks/00c-brief-race-weekend.md assumption 6: the ab33796 reference is retired because brief #3
+//   changes the simulation on purpose. The new reference is tools/golden/sim-brief3.js, a frozen copy of
+//   sim.js at this build (sha256 in BUILD_NOTES.md). Both modules run live with identical inputs; every
+//   lap time, flag window, event and classification row must be ===.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const Current = require('./sim.js');
-const Reference = require('./tools/golden/sim-ab33796.js');
+const Reference = require('./tools/golden/sim-brief3.js');
 const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
 
-// Fixed inputs: start tyre, player box plan (in-lap -> compound) and an optional forced SC lap.
+// Start tyre, player box plan (in-lap -> compound) and test overrides.
 const INPUTS = [
-  { name: 'soft, box L18 hard', start: 'soft', box: { 18: 'hard' } },
-  { name: 'medium, never box', start: 'medium', box: {} },
-  { name: 'medium, sc=20, box L20 soft, box L38 hard', start: 'medium', box: { 20: 'soft', 38: 'hard' }, sc: 20 },
+  { name: 'soft, box L18 hard', start: 'soft', box: { 18: 'hard' }, ov: undefined },
+  { name: 'medium, never box', start: 'medium', box: {}, ov: undefined },
+  { name: 'medium, sc=20, box L20 soft, L38 hard', start: 'medium', box: { 20: 'soft', 38: 'hard' }, ov: { force_sc_start_lap: 20 } },
+  { name: 'hard, vsc=12, box L12 medium, dnf 3@30, puncture 5@40', start: 'hard', box: { 12: 'medium' },
+    ov: { force_vsc_start_lap: 12, force_dnf: { slot: 3, lap: 30 }, force_puncture: { slot: 5, lap: 40 } } },
 ];
 const DIFFICULTIES = ['easy', 'normal', 'hard'];
 const SEEDS = Array.from({ length: 20 }, (_, i) => 1 + i * 7919);
 
-// Records everything observable: per-lap times of every car, stops, pit laps, SC windows, classification.
+// Records everything observable.
 function run(Sim, difficulty, seed, input) {
-  const race = Sim.createRace(params, { difficulty, startCompound: input.start, seed, forcedScLap: input.sc || null });
-  const laps = race.cars.map(() => []);
+  const race = Sim.createRace(params, { difficulty, startCompound: input.start, seed }, input.ov);
+  const events = [];
   while (!race.finished) {
     const n = race.lap + 1;
-    if (input.box[n]) race.cars[0].boxCall = { compound: input.box[n] };
-    Sim.stepLap(race);
-    race.cars.forEach((c, i) => laps[i].push(c.lastLap));
+    if (input.box[n]) Sim.setPlayerBox(race, input.box[n]);
+    events.push(...Sim.stepRaceLap(race, params).events);
   }
   return {
-    laps,
-    stops: race.cars.map((c) => c.stops),
-    pitLaps: race.cars.map((c) => c.pitLaps),
-    sc: race.scHistory,
-    classification: Sim.classify(race),
+    laps: race.cars.map((c) => c.lap_times),
+    pitLaps: race.cars.map((c) => c.pit_laps),
+    windows: race.windows,
+    events,
+    classification: race.classification,
+    results: Sim.classifyResults(race),
+    strategy_rows: race.strategy_rows,
   };
 }
 
@@ -69,7 +73,7 @@ for (const difficulty of DIFFICULTIES) {
     }
   }
 }
-console.log(`${failures === 0 ? 'PASS' : 'FAIL'}  golden check vs ab33796: ${races} races ` +
+console.log(`${failures === 0 ? 'PASS' : 'FAIL'}  golden check vs sim-brief3: ${races} races ` +
   `(${SEEDS.length} seeds × ${DIFFICULTIES.length} difficulties × ${INPUTS.length} input sets), ` +
   `${laps} car-laps, ${races - failures} identical`);
 process.exit(failures === 0 ? 0 : 1);

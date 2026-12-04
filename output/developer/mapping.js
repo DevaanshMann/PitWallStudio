@@ -1,8 +1,8 @@
 // Pit Wall — sim time → track position for the broadcast map. Pure functions, no page access.
-// Built from: tasks/in-progress/16-developer-build-broadcast.md,
-//   output/race-engineer/track-mapping.md (all formulas: L_map, p_i, pit lane r/delay_s/P_s, SC marker,
-//   interval_s, gap_s, fastestLap_s/fastestSlot, sc_in_this_lap),
-//   output/game-designer/design-doc-v4.md §3.5 (circuit and pit-lane geometry, Appendix B fractions).
+// Built from: tasks/in-progress/23-developer-build-weekend.md,
+//   output/race-engineer/track-mapping-v2.md (12 active cars, lap_time_scale_s, SC/VSC gaps, retirements,
+//   lapped count) and track-mapping.md (unchanged v1 geometry rules: p_i, pit lane r/delay_s/P_s,
+//   fastest-lap history), output/game-designer/design-doc-v8.md §3.5 (circuit and pit-lane geometry).
 // Reads sim state only; never writes to it and never draws random numbers.
 (function (root) {
   'use strict';
@@ -45,65 +45,77 @@
 
   const frac = (x) => x - Math.floor(x);
 
-  // Pit loss the sim charged on `lap` for this car (sc_pit_loss_s on SC laps).
-  function chargedPitLoss(race, car, lap) {
-    return car.scPitLaps.includes(lap) ? race.params.sc_pit_loss_s : race.params.pit_loss_s;
+  function multiplier(params, flag) {
+    return flag === 'SC' ? params.sc_lap_multiplier : flag === 'VSC' ? params.vsc_lap_multiplier : 1;
   }
 
-  // L_map: leader's latest lap minus any pit loss on it; base_lap_s before the first lap.
-  function mapLapTime(race) {
-    if (race.lap === 0) return race.params.base_lap_s;
-    const leader = race.cars[race.order[0]];
-    return leader.lastLap - (leader.pitThisLap ? chargedPitLoss(race, leader, race.lap) : 0);
+  // lap_time_scale_s for the lap being animated (race.lap + 1): the leader's latest lap without pit or
+  // puncture time, rescaled from that lap's flag multiplier to the running lap's (BUILD_NOTES M-8).
+  // Before lap 1: base_lap_s × the lap-1 flag multiplier.
+  function lapTimeScale(race, params) {
+    const running = Math.min(race.lap + 1, race.race_laps);
+    const runningFlag = race.windows.find((w) => running >= w.start && running <= w.end);
+    const mRun = multiplier(params, runningFlag ? runningFlag.kind : 'GREEN');
+    const leader = race.cars[race.active_order[0]];
+    if (race.lap === 0 || !leader || leader.clean_lap_s === null) return params.base_lap_s * mRun;
+    const lastFlag = leader.lap_flags[leader.lap_flags.length - 1];
+    return leader.clean_lap_s * mRun / multiplier(params, lastFlag);
   }
 
   function gapS(race, slot) {
-    return Math.max(0, race.cars[slot].cum - race.cars[race.order[0]].cum);
+    return Math.max(0, race.cars[slot].cum_s - race.cars[race.active_order[0]].cum_s);
   }
 
-  // interval_s to the car ahead in race.order; null for the leader.
+  // interval_s to the car ahead in active_order; null for the leader (shown as LEAD).
   function intervalS(race, slot) {
-    const j = race.order.indexOf(slot);
-    return j === 0 ? null : race.cars[slot].cum - race.cars[race.order[j - 1]].cum;
+    const j = race.active_order.indexOf(slot);
+    return j <= 0 ? null : race.cars[slot].cum_s - race.cars[race.active_order[j - 1]].cum_s;
   }
 
-  // fastestLap_s / fastestSlot over all completed laps. Ties keep the earlier lap (then lower slot).
+  // Lapped count floor(gap_s / lap_time_scale_s).
+  function lapsDown(race, slot, scale) {
+    return Math.floor(gapS(race, slot) / scale);
+  }
+
+  // fastestLap_s / fastestSlot over completed green-flag laps (BUILD_NOTES M-9). Ties keep the earlier
+  // lap, then the lower slot.
   function fastestLap(race) {
     let best = null;
     for (let lap = 0; lap < race.lap; lap++) {
       for (const car of race.cars) {
-        const t = car.lapTimes[lap];
-        if (t !== undefined && (best === null || t < best.fastestLap_s)) best = { fastestLap_s: t, fastestSlot: car.slot, lap: lap + 1 };
+        const t = car.lap_times[lap];
+        if (t !== undefined && car.lap_flags[lap] === 'GREEN' && !car.stop_log.some((s) => s.lap === lap + 1) &&
+            (best === null || t < best.fastestLap_s)) {
+          best = { fastestLap_s: t, fastestSlot: car.slot, lap: lap + 1 };
+        }
       }
     }
     return best;
   }
 
-  function scInThisLap(race, n) {
-    return race.scStart !== null && n >= race.scStart && n <= race.scEnd && n === race.scEnd;
-  }
-
-  // The stop being animated for a car: pending in-lap (boxCall) or a recorded pit lap that may still
-  // be on the lane (this lap or the one before, for cars far behind the leader).
-  function stopState(race, car) {
+  // The stop being animated for a car: pending in-lap (box_call) or a recorded stop that may still be
+  // on the lane (this lap or the one before, for cars far behind the leader). P_s is the charged loss.
+  function stopState(race, car, params) {
     const n = race.lap + 1;
-    if (car.boxCall !== null && n < race.raceLaps) {
-      const sc = race.scStart !== null && n >= race.scStart && n <= race.scEnd;
-      return { lap: n, loss: sc ? race.params.sc_pit_loss_s : race.params.pit_loss_s, pending: true };
+    if (car.box_call && n < race.race_laps) {
+      const w = race.windows.find((x) => n >= x.start && n <= x.end);
+      const flag = w ? w.kind : 'GREEN';
+      const loss = flag === 'SC' ? params.sc_pit_loss_s : flag === 'VSC' ? params.vsc_pit_loss_s : params.pit_loss_s;
+      return { lap: n, loss, pending: true };
     }
-    for (let i = car.pitLaps.length - 1; i >= 0; i--) {
-      const s = car.pitLaps[i];
-      if (s >= race.lap - 1) return { lap: s, loss: chargedPitLoss(race, car, s), pending: false };
+    for (let i = car.stop_log.length - 1; i >= 0; i--) {
+      const s = car.stop_log[i];
+      if (s.lap >= race.lap - 1) return { lap: s.lap, loss: s.loss, pending: false };
     }
     return null;
   }
 
-  // p_i and screen geometry for one car at render clock alpha ∈ [0,1).
-  function placeCar(race, slot, alpha, L) {
+  // p_i and screen geometry for one active car at render clock alpha ∈ [0,1).
+  function placeCar(race, params, slot, alpha, L) {
     const car = race.cars[slot];
     const gap = gapS(race, slot);
-    const lapsBehind = Math.floor(gap / L);
-    const st = stopState(race, car);
+    const down = Math.floor(gap / L);
+    const st = stopState(race, car, params);
     if (st) {
       // Unwrapped no-stop progress; the pit lane spans pitEntryFraction of the in-lap to
       // pitExitFraction of the next lap, and delay_s = r * P_s is spread across it.
@@ -115,31 +127,31 @@
       if (u >= entry && u < entry + span + extra) {
         const r = (u - entry) / (span + extra);
         const delay_s = r * st.loss;
-        return { slot, p: frac(u - delay_s / L), onPitLane: true, r, delay_s, P_s: st.loss, xy: pointAt(lanePath, r), lapsBehind };
+        return { slot, p: frac(u - delay_s / L), onPitLane: true, r, delay_s, P_s: st.loss, xy: pointAt(lanePath, r), lapsBehind: down };
       }
-      if (u < entry) return { slot, p: frac(u), onPitLane: false, xy: pointAt(circuitPath, frac(u)), lapsBehind };
+      if (u < entry) return { slot, p: frac(u), onPitLane: false, xy: pointAt(circuitPath, frac(u)), lapsBehind: down };
     }
     const p = frac(alpha - gap / L);
-    return { slot, p, onPitLane: false, xy: pointAt(circuitPath, p), lapsBehind };
+    return { slot, p, onPitLane: false, xy: pointAt(circuitPath, p), lapsBehind: down };
   }
 
-  // Everything the map draws for the lap being animated (lap race.lap + 1) at alpha.
-  function placeAll(race, alpha) {
-    const L = mapLapTime(race);
-    const cars = race.cars.map((c) => placeCar(race, c.slot, alpha, L));
+  // Everything the map draws for the lap being animated (race.lap + 1) at alpha. Retired cars have no dot.
+  function placeAll(race, params, alpha) {
+    const L = lapTimeScale(race, params);
+    const cars = race.active_order.map((slot) => placeCar(race, params, slot, alpha, L));
     const n = race.lap + 1;
-    const scOnTrack = !race.finished && race.scStart !== null && n >= race.scStart && n <= race.scEnd;
-    const leader = cars[race.order[0]];
+    const scOnTrack = !race.finished && race.windows.some((w) => w.kind === 'SC' && n >= w.start && n <= w.end);
+    const leader = cars[0];
     return {
-      L_map: L,
+      lap_time_scale_s: L,
       cars,
-      sc: scOnTrack ? { p: leader.p, xy: pointAt(circuitPath, leader.p) } : null,
+      sc: scOnTrack && leader ? { p: leader.p, xy: pointAt(circuitPath, leader.p) } : null,
     };
   }
 
   const api = {
     CIRCUIT, PIT_LANE, pitEntryFraction, pitExitFraction, PIT_BOX_R, circuitPath, lanePath, pointAt, frac,
-    mapLapTime, gapS, intervalS, fastestLap, scInThisLap, stopState, placeCar, placeAll, chargedPitLoss,
+    lapTimeScale, gapS, intervalS, lapsDown, fastestLap, stopState, placeCar, placeAll,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PitWallMapping = api;
