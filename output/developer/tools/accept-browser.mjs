@@ -68,9 +68,9 @@ async function until(p, cond, { stayOut = true, timeout = 400000 } = {}) {
 }
 
 // Records every radio transcript line as it appears (the card shows only the last 5).
-const TRANSCRIPT_SPY = `(() => { window.__lines = []; const ul = document.getElementById('radio');
-  new MutationObserver(() => { const li = ul.querySelector('li'); if (li) { const t = li.querySelector('.who').textContent + ' ' + li.lastChild.textContent; if (window.__lines[window.__lines.length - 1] !== t) window.__lines.push(t); } })
-    .observe(ul, { childList: true }); })()`;
+const TRANSCRIPT_SPY = `(() => { window.__lines = []; const seen = new Set(); const ul = document.getElementById('radio');
+  new MutationObserver(() => { const lis = [...ul.querySelectorAll('li')].map(li => li.querySelector('.who').textContent + ' ' + li.lastChild.textContent).reverse();
+    for (const t of lis) if (!seen.has(t)) { seen.add(t); window.__lines.push(t); } }).observe(ul, { childList: true }); })()`;
 
 // Test 1 (rewritten): Setup defaults.
 async function test1() {

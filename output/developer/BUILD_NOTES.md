@@ -2,16 +2,59 @@
 
 **Task:** `tasks/in-progress/23-developer-build-weekend.md`
 **Inputs (approved set listed in task 23):**
-- Model: `output/race-engineer/model-spec-v6.md` (APPROVED, `reviews/30-review-race-engineer-v3.md`) with its companions
-  `params-v3.json`, `worked-example-v4.md` + `worked_example_v4.py`, `montecarlo-v4.md` + `montecarlo_v4.py`,
-  `track-mapping-v2.md`.
+- Model: `output/race-engineer/model-spec-v7.md` (APPROVED, `reviews/34-review-race-engineer-v4.md`; it supersedes v6,
+  approved in review 30) with `worked-example-v5.md` + `worked_example_v5.py`, and the unchanged companions
+  `params-v3.json`, `montecarlo-v4.md` + `montecarlo_v4.py`, `track-mapping-v2.md`.
 - Design: `output/game-designer/design-doc-v8.md` (APPROVED, `reviews/32-review-game-designer-v4.md`).
 - Previous build `704c096`, `tasks/00c-brief-race-weekend.md` (assumption 6), `roles/developer.md`, `AGENTS.md`.
 
-**Build status:** Phase A (simulation and node tests) is done and committed in `3900590`. Phase B (UI and browser tests)
-is in progress. The sections for Phase B are added to this file when it is delivered.
+**Commits:** `3900590` sim and node tests (Phase A) · `b83016a` model interpretations · `5ffc336` UI (Phase B) ·
+`7c06e2e` tower test fix · `79a7c6f` v7 citations · `cfebaad` position chart fix and test spies · final notes commit.
+**Open item:** design test W9, first bullet, is BLOCKED by a design conflict (interpretation P-3 below, task 23 Blockers).
 
-## Model interpretations (where model-spec-v6 leaves room)
+## How to run
+- **Play:** open `output/developer/index.html` in Chrome (`file://`). Flow: briefing → TO THE GRID → START RACE → GO.
+  There is no server, no build step and no network. Sound starts after your first click or key press.
+- **Node tests** (each exits 0): `node output/developer/sim.test.mjs` · `montecarlo.test.mjs` · `golden.test.mjs` ·
+  `mapping.test.mjs` · `broadcast.test.mjs` · `tools/static-checks.mjs`.
+- **Browser tests** (headless Chrome, `file://`; each exits 0). Run them one at a time, because parallel runs distort the
+  real-time measurements:
+  - `node output/developer/tools/accept-browser.mjs`: design §8 tests 1–12 as kept or rewritten in §13.2, about 4 min.
+  - `node output/developer/tools/accept-broadcast.mjs`: B1–B12 per §13.2, about 9 min.
+  - `node output/developer/tools/accept-weekend.mjs`: W1–W14 at a 1280×800 viewport, about 10 min. `ONLY=W3,W9` runs a
+    subset.
+  - Logs from this build: `tools/accept-browser.log`, `tools/accept-broadcast.log`, `tools/accept-weekend.log`.
+- **Test hooks** (design §13.0, model-spec-v7 override contract): `?seed=N`, `?incidents=off`, `?sc=N`, `?vsc=N`,
+  `?dnf=SLOT@N` and `?puncture=SLOT@N`. The read-only `window.PitWallQA` exposes `suggestion`, `rejoin`, `flag` and
+  `testOverrideErrors`.
+
+## Params (script copy and embed)
+```sh
+cp output/race-engineer/params-v3.json output/developer/params.json
+output/developer/embed-params.sh        # writes params.js = "globalThis.PITWALL_PARAMS = <params.json>;"
+diff output/race-engineer/params-v3.json output/developer/params.json   # no output
+```
+
+## Files
+| File | Role | Brief #3 change |
+|---|---|---|
+| `sim.js` | Pure model (no page access): CPython-compatible seeded generator, qualifying, 12-car lap step, SC/VSC/incidents, overrides, briefing functions, rejoin, suggestion, design §5 AI rules, §7 results. | rewritten |
+| `mapping.js` | track-mapping-v2: `lap_time_scale_s`, active cars only, lapped count, SC marker, pit lane (v1 rule). | rewritten |
+| `broadcast.js` | Roster (§3.6a), arrows, pop-ups E1a–E1d, E2–E6, merging, queue. | rewritten |
+| `map.js` | 12 dots, hollow car-B dots, retired cars hidden, yellow outline. | updated |
+| `game.js`, `index.html`, `style.css` | Briefing, grid, 1280×800 dashboard (absolute design boxes), banner, log, suggestion, overlays, results and charts. | rewritten |
+| `audio.js` | Unchanged; the new radio lines R14–R22 use its existing call API. | — |
+| `params.json`, `params.js` | Copied from `params-v3.json` and regenerated. | updated |
+| Tests | See "Tests rewritten or retired". `tools/golden/sim-brief3.js` is the new golden reference. | updated/new |
+
+## Model interpretations (rulings in model-spec-v7)
+
+Model v7 (review 34) ruled on every item: **M-1 CORRECTED** (wording: a fixed seeded draw tape, not a shadow race),
+and **M-2 … M-9 CONFIRMED**. The M-1 ruling describes exactly the draw tape this build already used: 12 qualifying
+draws, then per lap 4 draws for every slot 0–11 in slot order, then 5 neutralisation draws, with durations
+`min + floor(u × (max − min + 1))`. So no race changed, and the golden reference still matches all 240 races. Suggestion
+case A is Hard (v7), and `sim.test.mjs` now asserts it as a PASS. The text below is the interpretation as written
+before the ruling.
 
 Each item names the spec text, what the build does and why. None changes a value in `params-v3.json`. Tag numbers
 (M-n) are cited in comments in `sim.js` and `mapping.js`.
@@ -109,12 +152,84 @@ Each item names the spec text, what the build does and why. None changes a value
   - `engineerSuggestion(state, params)` accepts a race state (the player car is used) or a plain
     `{current_lap, race_laps, flag_state, tyre_compound, tyre_age_laps, is_active}`. "Remaining" for the 5- and 3-lap
     guards is `race_laps − current_lap`. "Covers" means `cliff_lap ≥ race_laps − target_lap`, the laps left after the
-    stop. This is why worked-example case A gives Hard and not Medium. **Open blocker, task 23 Blockers #1.**
+    stop. Worked-example case A therefore gives Hard; model v7 confirms this (it was task 23 Blockers #1).
 - **AI strategies:** they follow design-doc-v8 §5 (personality, plan, margin and rules 0–6). The uniform choice of
   strategy is a sampling device of `montecarlo_v4.py`, not a game rule.
 - **Retired player:** box calls are ignored once the car has retired.
 - **Query adapter:** `parseTestQuery(search, resolveCode)` is pure and lives in `sim.js`. `CODE@N` values are resolved
   through the roster.
+
+## Task 23 acceptance criteria
+| Criterion | Result | Evidence |
+|---|---|---|
+| Params | PASS | `diff output/race-engineer/params-v3.json output/developer/params.json` is empty; `sim.test.mjs` and `static-checks.mjs` check it byte for byte. |
+| Model match | PASS | `sim.test.mjs` 58 PASS, 0 FAIL (output below). Worked-example totals within ±1 s (4,654.80 / 4,637.35 / 4,649.47 s); SC bunching 20.8 s lead → 0.00/0.75/1.50 s; planner rows, rejoin (P9/P8/P9) and suggestion cases A/B/C exact. |
+| Monte Carlo match | PASS | `montecarlo.test.mjs`, 2,000 seeds on the real lap step: SC 66.350 % (report 66.82), VSC 93.450 % (93.42), DNFs 0.419 (0.405), punctures 0.049 (0.056). |
+| Old tests | PASS | Every brief #2 test was updated and passes (list below). The new golden reference `tools/golden/sim-brief3.js` replaces `ab33796`. |
+| 1280×800 | PASS | W4, scripted Chrome at a 1280×800 viewport: `scrollWidth × scrollHeight` is 1280 × 800 on A, A2, B, B with the SC overlay, and C. All 12 tower rows are fully visible. BOX THIS LAP is 320 × 56. All six dashboard boxes match §3.2 to ±1 px. |
+| Design tests | PASS except **W9 bullet 1 BLOCKED** | 14/14 design §8 checks, 19/19 B checks, 22/22 W checks PASS; W9's first bullet is BLOCKED by a design conflict (P-3). No check passes unconditionally. |
+| Static and safe | PASS | No console errors and no requests other than `file://` in any of the 55 browser checks (each runner fails the run on either). `static-checks.mjs`: no asset files or loads, system fonts only, first-click gating code. B11: first-click gating holds. W14 and B12: reduced motion covers every new animation. |
+| Length | PASS | Design test 2: GO → Results 150.9 s at Normal speed (2:31, inside 2–5 min), with SC and VSC overlays dismissed at once. |
+| No official F1 material | PASS | `static-checks.mjs`: no official names in the game files. Teams, drivers and colours are the design's fictional ones. |
+| Commits | PASS | Local Conventional Commits listed above; no AI mentions. |
+
+## Design-test results (headless Chrome; full output in the three `tools/accept-*.log` files)
+| Test | Result | How it was checked |
+|---|---|---|
+| §8 1 Setup defaults (rewritten) | PASS | NORMAL, "Target: finish P5 or better", planner row 1 selected with its first compound's card ✔, cliffs 15/25/36, no grid-slot line. |
+| §8 2 Race length (rewritten) | PASS | `?seed=42&sc=20&vsc=35&incidents=off` at Normal: 150.9 s, overlay time excluded. |
+| §8 3 Pit stop / 4 Cancel / 5 Last-lap lock (kept) | PASS | BOX ARMED, PIT tag, H0, Stops 1, R8 line; cancel keeps stops 1→1 and H1→H2; LAP 50/50 has BOX disabled with the tooltip. |
+| §8 6 Tyre cliff (rewritten) | PASS | `?seed=42&incidents=off`, SOFT: AMBER at age 13 with radio, RED at 15; laps 11–13 avg 92.456 s vs 19–21 avg 93.609 s. |
+| §8 7 SC alert / 8 Cheap stop (rewritten) | PASS | Overlay on lap 20 with ~12.0 vs ~23.0 s, the bunching sentence and the 3-lap length; log `L20 PIT VAR ► Medium → Hard · 12.0 s (SC)`; "saved ~11s". |
+| §8 9a/9b Rivals and SC (rewritten) | PASS | HARD: every eligible AI car (BAT, FEN) pits on lap 20 with an R13 "(under SC)" line. EASY: lap-20 stops equal the no-SC run. |
+| §8 10 / 11 / 12 and best score | PASS | 12 rows in §7 order and points; score arithmetic recomputed; RULE player below legal cars; same seed gives identical tables; best score kept under `pitwall.best.v5.normal`. |
+| B1–B12 (§13.2) | PASS (19 checks) | 12-dot spacing = gap / lap_time_scale_s; pit lane; SC marker, with the outline amber exactly while it shows; tower with 12 rows and split car-B stripes; pop-ups; radio, mute and voice fallbacks; first-click gating; reduced motion; results identical with and without reduced motion. |
+| W1 Briefing | PASS | Facts equal the model values; six planner rows for seed 20261203 equal the worked example (v4 and v5 print the same rows). |
+| W2 Start tyre from the planner | PASS | Row click sets the card ✔ and ►; with seed 42 every compound starts some row, so a card selects its best row (the "own plan" path is reported as not reachable for this seed); lap-1 tower tyre S1/M1 as picked. |
+| W3 Grid | PASS | 12 rows; gaps P2/P6/P12 equal the model's to 3 decimals; YOU/TM tags; Pos 1–12; seed 20261203 P1 = LIN and P12 gap +2.176. |
+| W4 No scrollbar | PASS | See the 1280×800 row above. |
+| W5 Car panel and rejoin | PASS | Cliff marker at cliff/life; Ahead/Behind equal the tower neighbours and INT; rejoin text equals `PitWallQA.rejoin`, which equals the model's value; position after boxing within ±1. |
+| W6 Banner and outline | PASS | `■ SAFETY CAR — 3 LAPS LEFT` in #111 on amber at the lap-19 boundary, `IN THIS LAP` on lap 22, `RESTART` on lap 23, then `GREEN FLAG`; banner and outline agree in every recorded frame. |
+| W7 Gaps close | PASS | After 2 SC laps every INT is 0.5–1.0 and P12 GAP ≤ 11.0, with the order kept; dots bunched in tower order. A 20.2 s lead (`?seed=410&sc=40`, found by a Node search) is ≤ 1.0 s on the restart lap. |
+| W8 VSC | PASS | Overlay 17.0 vs 23.0 s, yellow banner and outline, R14, E1c; intervals change by at most the model's 0.000 s (display rounding 0.1); log `PIT VAR ► Medium → Hard · 17.0 s (VSC)`. |
+| W9 Race control log | PASS bullets 2–6; **bullet 1 BLOCKED** | See P-3. SC line, SC stops `(SC)`, puncture line below its PIT line, newest-first order, ≤ 7 lines, no FASTEST LAP before lap 3: all PASS. |
+| W10 Suggestion | PASS | Over laps 1–10 the line changes only at boundaries and always equals the template applied to `PitWallQA.suggestion`; at the lap-14 boundary on Soft: "Box lap 15 for Hard" (equal to the model); E sets Next tyre without arming; R19a spoken; with `&sc=20` it changes in the same frame as the banner. |
+| W11 Radio lines | PASS | R14 at boundary 11, R15 at 12, R18 at 20, R3 at 29, R16 at 30, R17 at 40; all five voice lines spoken, with 12 OPEN and 12 CLOSE beeps. |
+| W12 Results | PASS | Fits 1280×800; Pts and team points; BAT `7 → DNF`, `L15 mechanical`; stint tooltips total 11 × 50 + 15 laps; `✕ L15`; SC band laps 20–22; position chart P1 at the top, 51 points, pit marker on lap 20. |
+| W13 Player retirement | PASS | Retired overlay and R20; WATCH disables BOX and the pit call shows `Retired`; SKIP reaches Screen C in 37 ms with `RETIRED — TARGET MISSED`, `L12 mechanical`, and a 13-point line ending in ✕. |
+| W14 Reduced motion | PASS | Banner animation none, outline transition 0 s, log and suggestion highlights `steps(1)`, grid rows not animated, charts not animated; full-motion control shows each one animated; results identical. |
+
+## Tests rewritten or retired
+- `sim.test.mjs`: **rewritten**. The v3/6-car assertions (P4 grid slot, 6-car rival plans) are retired with the 6-car
+  model. It now checks model v7, worked-example v5, the override contract, design §5 AI and §7 results.
+- `golden.test.mjs`: **rewritten**. The `ab33796` reference is retired (brief assumption 6). The new reference
+  `tools/golden/sim-brief3.js` covers 240 races, including forced SC/VSC/DNF/puncture inputs.
+- `montecarlo.test.mjs`: **new**.
+- `mapping.test.mjs`: **rewritten** for mapping v2. The v1 worked example (6 cars, seed 20261130) is retired because v2
+  has no counterpart. Geometry, spacing, pit-lane and fastest-lap checks are kept, and SC/VSC/DNF checks are added.
+- `broadcast.test.mjs`: **rewritten** for 12 cars, adding E1c/E1d/E5/E6 and merging.
+- `tools/accept-browser.mjs`: tests 1–12 per §13.2. Rewritten: 1, 2, 6, 7, 8, 9, 10, 11. Kept: 3, 4, 5, 12. None retired.
+- `tools/accept-broadcast.mjs`: B1–B12 per §13.2. Only B12's comparison with `ab33796` is retired, as §13.2 says.
+- `tools/accept-weekend.mjs`: **new**, W1–W14.
+- `tools/static-checks.mjs`: params-v3. Its DOM check now matches `document.`/`window.` usage instead of the plain word
+  "window", which the model's neutralisation "windows" triggered. It allows `url(#id)` SVG paint references.
+
+## UI interpretations (Phase B)
+- **P-1 AI cars use design §5**, not the Monte Carlo script's uniform strategy choice (see the model interpretations).
+- **P-2 SC/VSC overlay** opens only while the player's car is running. A retired player watching the finish gets the
+  banner, log and radio, but no BOX + RESUME overlay. Incident lines read "incident on track", because the model's
+  deploy events have `slot: null` (M12).
+- **P-3 W9 bullet 1 (design conflict, BLOCKED).** W9 expects `L15 RETIRED BAT …` as the top line at the lap-15 boundary.
+  With `?seed=42` and that URL, the model has 7 pit stops on lap 15. §3.2b puts PIT lines above RETIRED inside one
+  boundary and shows 7 lines, so the RETIRED line is the 8th entry: it is kept in memory but not visible. The build
+  follows §3.2b. Which rule wins is a decision for the game designer (task 23 Blockers #3).
+- **P-4 Position chart:** on the retirement lap the line ends at the position the car held during that lap, marked ✕.
+- **P-5 Player puncture stop:** R17 replaces R8 "Good stop" for that stop.
+- **P-6 Results gap for lapped cars:** `+n LAP(S)` uses the mapping lapped count at the finish.
+
+## Known gaps
+- Speech and sounds were verified through instrumentation, not by ear. The steward should listen once in desktop Chrome.
+- The layout is fixed at 1280×800, centred on larger screens. Smaller windows are not supported (design §3.2).
 
 ---
 
