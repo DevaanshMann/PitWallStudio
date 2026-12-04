@@ -237,11 +237,8 @@ for (const [flag, ov, loss] of [['GREEN', {}, 23], ['SC', { force_sc_start_lap: 
 {
   const base = { race_laps: 50, is_active: true };
   const a = Sim.engineerSuggestion({ ...base, current_lap: 14, flag_state: 'GREEN', tyre_compound: 'soft', tyre_age_laps: 14 }, params);
-  if (a.action === 'box' && a.target_lap === 15 && a.compound === 'medium') check('case A: Box lap 15 for Medium', true);
-  else if (a.action === 'box' && a.target_lap === 15 && a.reason_code === 'CLIFF_WINDOW') {
-    blockedCase('case A: Box lap 15 for Medium', `model-spec-v6 rule (3) gives Box lap ${a.target_lap} for ${a.compound}: medium's cliff 25 ` +
-      `cannot cover the ${50 - 15} laps left; the worked example's text says Medium. Recorded under Blockers in task 23`);
-  } else check('case A: box lap 15 (CLIFF_WINDOW)', false, JSON.stringify(a));
+  // model-spec-v7 / worked-example-v5 case A: Box lap 15 for hard (CLIFF_WINDOW).
+  check('case A: Box lap 15 for Hard (CLIFF_WINDOW)', a.action === 'box' && a.target_lap === 15 && a.compound === 'hard' && a.reason_code === 'CLIFF_WINDOW', JSON.stringify(a));
   const b = Sim.engineerSuggestion({ ...base, current_lap: 21, flag_state: 'SC', tyre_compound: 'medium', tyre_age_laps: 20 }, params);
   check('case B: Box lap 22 for Hard (SC_WINDOW)', b.action === 'box' && b.target_lap === 22 && b.compound === 'hard' && b.reason_code === 'SC_WINDOW', JSON.stringify(b));
   const c = Sim.engineerSuggestion({ ...base, current_lap: 8, flag_state: 'GREEN', tyre_compound: 'medium', tyre_age_laps: 7 }, params);

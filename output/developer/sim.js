@@ -346,7 +346,7 @@
     return Object.freeze(out);
   }
 
-  // UI-side query adapter: location.search → RaceTestOverrides (+ seed). `resolveCode(code)` maps a
+  // UI-side query adapter: the page query string → RaceTestOverrides (+ seed). `resolveCode(code)` maps a
   // driver code to a slot (or returns undefined) for the CODE@N compatibility form.
   function parseTestQuery(search, resolveCode) {
     const q = new URLSearchParams(search || '');

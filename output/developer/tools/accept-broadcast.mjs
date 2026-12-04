@@ -1,19 +1,20 @@
 // Build verification tool (not part of the game). Run: node output/developer/tools/accept-broadcast.mjs
-// Runs design-doc-v4 §12 broadcast acceptance tests B1–B12 against output/developer/index.html in headless
-// Chrome (file://), plus the task-16 checks for first-click gating, reduced motion and map spacing.
+// Runs design-doc-v4 §12 broadcast acceptance tests B1–B12, kept or rewritten per design-doc-v8 §13.2, against
+// output/developer/index.html in headless Chrome (file://), plus the first-click gating, reduced motion and map
+// spacing checks. Brief #3 (task 23): 12 cars, player slot 5, track-mapping-v2 lap_time_scale_s, the new
+// briefing → grid → race flow and the VSC-aware overlay; B12 compares reduced vs full motion only (§13.2).
 // Every check asserts a measured value; none passes unconditionally. Expected values for map spacing
 // are computed independently in Node from sim.js (same seed and inputs) and the design's circuit points.
-import { execSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { launch, openPage, sleep } from './cdp.mjs';
 import { AUDIO_SPY, FAKE_SPEECH, NO_SPEECH, NO_VOICES, SPY_SPEECH } from './instrument.mjs';
 
 const require = createRequire(import.meta.url);
 const Sim = require('../sim.js');
+const M = require('../mapping.js');
+const B = require('../broadcast.js');
+const ME = B.PLAYER_SLOT;
 const params = JSON.parse(readFileSync(new URL('../params.json', import.meta.url), 'utf8'));
 const BASE = new URL('../index.html', import.meta.url).href;
 
@@ -36,11 +37,12 @@ async function withPage(port, url, opts, fn) {
   } finally { b.proc.kill(); }
 }
 
-// Trusted click on START (unlocks audio), then Space for GO.
+// Briefing → grid, then a trusted click on START RACE (unlocks audio), then Space for GO.
 async function start(p, { difficulty = 'normal', tyre = 'medium', fast = false } = {}) {
   await p.waitFor(`document.readyState === 'complete' && !!document.querySelector('input[value=${difficulty}]') && !!document.querySelector('[data-compound=${tyre}]')`, 20000);
   await p.eval(`document.querySelector('input[value=${difficulty}]').click()`);
   await p.eval(`document.querySelector('[data-compound=${tyre}]').click()`);
+  await p.eval(`document.getElementById('btn-grid').click()`);
   await p.clickEl('#btn-start');
   await p.waitFor(`!document.getElementById('screen-race').hidden && !document.getElementById('overlay-lights').hidden`, 20000);
   await p.key(' ');
@@ -52,7 +54,7 @@ async function until(p, cond, { stayOut = true, timeout = 400000 } = {}) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
     if (await p.eval(cond)) return;
-    if (stayOut && await p.eval(visible('overlay-sc'))) await p.clickEl('#btn-sc-stay');
+    if (stayOut && await p.eval(visible('overlay-neutral'))) await p.clickEl('#btn-neutral-stay');
     await sleep(25);
   }
   throw new Error('timeout ' + cond);
@@ -72,7 +74,7 @@ const towerSnap = `[...document.querySelectorAll('#tower-body tr')].map(tr => ({
   cells: [...tr.cells].map(c => c.innerText.trim()) }))`;
 const popupSnap = `{ lap: ${lapNow}, line1: document.getElementById('popup-line1').textContent, line2: document.getElementById('popup-line2').textContent,
   cls: document.getElementById('popup').className, transform: getComputedStyle(document.getElementById('popup')).transform,
-  flag: document.getElementById('flag-status').textContent }`;
+  flag: document.getElementById('flag-text').textContent }`;
 const dotSnap = (slot) => `(() => { const g = document.querySelector('#map g.car[data-slot="${slot}"]'); const d = g.querySelector('.dot');
   return { x: Number(d.getAttribute('cx')), y: Number(d.getAttribute('cy')), lane: g.dataset.pitLane, label: g.querySelector('.label').textContent }; })()`;
 
@@ -96,23 +98,20 @@ function project(points, closed, [x, y]) {
 }
 const frac = (v) => v - Math.floor(v);
 
-// Node replica of a browser race (same seed, difficulty, start tyre, box plan) up to `laps` completed laps.
-function replica(seed, laps, box = {}, opts = {}) {
-  const race = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed, ...opts });
+// Node replica of a browser race (same seed, difficulty, start tyre, box plan, overrides) up to `laps` laps.
+function replica(seed, laps, box = {}, overrides = undefined) {
+  const race = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed }, overrides);
   while (race.lap < laps) {
-    if (box[race.lap + 1]) race.cars[0].boxCall = { compound: box[race.lap + 1] };
-    Sim.stepLap(race);
+    if (box[race.lap + 1]) Sim.setPlayerBox(race, box[race.lap + 1]);
+    Sim.stepRaceLap(race, params);
   }
   return race;
 }
-const mapLap = (race) => {
-  const lead = race.cars[race.order[0]];
-  return lead.lastLap - (lead.pitThisLap ? (lead.scPitLaps.includes(race.lap) ? params.sc_pit_loss_s : params.pit_loss_s) : 0);
-};
+const mapLap = (race) => M.lapTimeScale(race, params);
 
 // ---------- B1 Map spacing ----------
 async function b1() {
-  await withPage(9401, `${BASE}?seed=42`, {}, async (p) => {
+  await withPage(9401, `${BASE}?seed=42&incidents=off`, {}, async (p) => {
     await start(p);
     await until(p, `${lapNow} === 6 && parseFloat(document.getElementById('lap-progress').style.width) >= 50`);
     await p.key(' ');
@@ -121,29 +120,30 @@ async function b1() {
       x: Number(g.querySelector('.dot').getAttribute('cx')), y: Number(g.querySelector('.dot').getAttribute('cy')),
       title: g.querySelector('title').textContent }))`);
     const tower = (await p.eval(towerSnap)).map((r) => r.slot);
-    const race = replica(42, 5);
+    const race = replica(42, 5, {}, { incidents_off: true });
     const L = mapLap(race);
     const pos = {};
     for (const d of dots) pos[d.slot] = project(CIRCUIT, true, [d.x, d.y]);
-    const [s1, s2] = race.order;
+    const [s1, s2] = race.active_order;
     const onScreen = frac(pos[s1].s - pos[s2].s);
-    const formula = (race.cars[s2].cum - race.cars[s1].cum) / L;
-    const ahead = race.order.map((s) => frac(pos[s1].s - pos[s].s));
-    const ordered = ahead.every((v, i) => i === 0 || v > ahead[i - 1]);
+    const formula = (race.cars[s2].cum_s - race.cars[s1].cum_s) / L;
+    const ahead = race.active_order.map((s) => frac(pos[s1].s - pos[s].s));
+    const ordered = ahead.every((v, i) => i === 0 || v >= ahead[i - 1]);
     const titleOk = dots.every((d) => Math.abs(Number(d.title.match(/lap fraction ([\d.]+)/)[1]) - pos[d.slot].s) < 0.002);
-    record('B1 Map spacing: P1–P2 dot spacing = gap / L_map (±0.02)', Math.abs(onScreen - formula) <= 0.02 && JSON.stringify(tower) === JSON.stringify(race.order) && ordered && titleOk,
-      `paused mid lap 6; on-screen spacing ${onScreen.toFixed(5)} lap vs gap ${(race.cars[s2].cum - race.cars[s1].cum).toFixed(3)} s / L_map ${L.toFixed(3)} s = ${formula.toFixed(5)} ` +
-      `(error ${Math.abs(onScreen - formula).toExponential(1)}); tower order ${tower} = sim order ${race.order}; dots ordered along track: ${ordered}; tooltips match screen: ${titleOk}`);
+    record('B1 Map spacing (12 dots): P1–P2 dot spacing = gap / lap_time_scale_s (±0.02)', dots.length === 12 && Math.abs(onScreen - formula) <= 0.02 &&
+      JSON.stringify(tower) === JSON.stringify(race.active_order) && ordered && titleOk,
+      `?seed=42&incidents=off, paused mid lap 6; ${dots.length} dots; on-screen spacing ${onScreen.toFixed(5)} lap vs gap ${(race.cars[s2].cum_s - race.cars[s1].cum_s).toFixed(3)} s / lap_time_scale_s ${L.toFixed(3)} s = ${formula.toFixed(5)} ` +
+      `(error ${Math.abs(onScreen - formula).toExponential(1)}); tower order ${tower} = sim order ${race.active_order}; dots ordered along track: ${ordered}; tooltips match screen: ${titleOk}`);
   });
 }
 
 // ---------- B2 Pit lane ----------
 async function b2() {
-  await withPage(9402, `${BASE}?seed=42`, {}, async (p) => {
+  await withPage(9402, `${BASE}?seed=42&incidents=off`, {}, async (p) => {
     await start(p);
     await until(p, `${lapNow} === 10`);
     await p.key('b');
-    await startRecorder(p, `Object.assign({ lap: ${lapNow} }, ${dotSnap(0)})`);
+    await startRecorder(p, `Object.assign({ lap: ${lapNow} }, ${dotSnap(ME)})`);
     await until(p, `${lapNow} === 12 && parseFloat(document.getElementById('lap-progress').style.width) >= 60`);
     await p.key(' ');
     const frames = await stopRecorder(p);
@@ -158,14 +158,14 @@ async function b2() {
     // Positions are sampled once per frame, so entry/exit can only be resolved to one frame's travel.
     const step = Math.max(...lane.slice(1).map((f, k) => Math.hypot(f.x - lane[k].x, f.y - lane[k].y)));
     // After the stop, spacing to the car ahead must match the sim's new gap (as in B1).
-    const race = replica(42, 11, { 10: 'hard' });
+    const race = replica(42, 11, { 10: 'hard' }, { incidents_off: true });
     const L = mapLap(race);
     const dots = await p.eval(`[...document.querySelectorAll('#map g.car')].map(g => ({ slot: Number(g.dataset.slot),
       x: Number(g.querySelector('.dot').getAttribute('cx')), y: Number(g.querySelector('.dot').getAttribute('cy')) }))`);
     const pos = {}; for (const d of dots) pos[d.slot] = project(CIRCUIT, true, [d.x, d.y]).s;
-    const i = race.order.indexOf(0); const aheadSlot = race.order[i - 1];
-    const spacing = frac(pos[aheadSlot] - pos[0]);
-    const expected = frac((race.cars[0].cum - race.cars[aheadSlot].cum) / L);
+    const i = race.active_order.indexOf(ME); const aheadSlot = race.active_order[i - 1];
+    const spacing = frac(pos[aheadSlot] - pos[ME]);
+    const expected = frac((race.cars[ME].cum_s - race.cars[aheadSlot].cum_s) / L);
     record('B2 Pit lane: enters at pit entry, follows lane as VAR PIT, rejoins after S/F at the new gap',
       lane.length > 10 && distQ0 <= step + 1 && distQ4 <= step + 1 && onLane && labels && exitProj && Math.abs(exitProj.s - 0.1036) < 0.01 &&
         Math.abs(spacing - expected) <= 0.02,
@@ -177,16 +177,16 @@ async function b2() {
 
 // ---------- B3 Safety car marker and SC pop-ups ----------
 async function b3() {
-  await withPage(9403, `${BASE}?seed=42&sc=20`, {}, async (p) => {
+  await withPage(9403, `${BASE}?seed=42&sc=20&incidents=off`, {}, async (p) => {
     await start(p, { fast: true });
-    await startRecorder(p, `Object.assign({ lap: ${lapNow}, overlay: ${visible('overlay-sc')},
+    await startRecorder(p, `Object.assign({ lap: ${lapNow}, overlay: ${visible('overlay-neutral')},
       sc: document.querySelector('#map .sc-marker').getAttribute('visibility'),
       scX: Number(document.querySelector('#map .sc-marker rect').getAttribute('x')) + 22, scY: Number(document.querySelector('#map .sc-marker rect').getAttribute('y')) + 13,
-      lead: Number(document.querySelector('#tower-body tr').dataset.slot) }, ${popupSnap})`);
-    await until(p, visible('overlay-sc'), { stayOut: false });
+      lead: Number(document.querySelector('#tower-body tr').dataset.slot), track: document.querySelector('#map .track').getAttribute('stroke') }, ${popupSnap})`);
+    await until(p, visible('overlay-neutral'), { stayOut: false });
     await p.key('n');
     await sleep(500);
-    await p.clickEl('#btn-sc-stay');
+    await p.clickEl('#btn-neutral-stay');
     await until(p, `${lapNow} === 24`, { stayOut: false });
     const frames = await stopRecorder(p);
     const before = frames.filter((f) => f.lap < 20);
@@ -197,21 +197,26 @@ async function b3() {
     const leaveStart = e1a.find((f) => f.cls.includes('leaving'));
     const shownS = shownStart && leaveStart ? (leaveStart.t - shownStart.t) / 1000 : null;
     const e1b = frames.find((f) => f.line1 === 'SAFETY CAR IN THIS LAP' && f.cls.includes('shown'));
-    const amber = e1a.length && e1a[0].cls.includes('amber');
-    record('B3 SC marker visible laps 20–22 only; SAFETY CAR DEPLOYED ~4 s; IN THIS LAP on the last SC lap',
+    const amber = e1a.length && e1a[0].cls.includes('sc');
+    // §13.2 B3 addition: the outline is amber exactly while the SC marker is shown (frames after the overlay
+    // opened at the lap-19 boundary, where the banner and outline already describe SC lap 20, are excluded).
+    const racing = frames.filter((f) => !f.overlay);
+    const outlineBad = racing.filter((f) => (f.sc === 'visible') !== (f.track === '#FFB020'));
+    record('B3 SC marker visible laps 20–22 only; outline amber exactly while it shows; SAFETY CAR DEPLOYED ~4 s; IN THIS LAP on the last SC lap',
       before.length > 0 && before.every((f) => f.sc === 'hidden') && during.length > 0 && during.every((f) => f.sc === 'visible') &&
-        afterSc.every((f) => f.sc === 'hidden') && shownS !== null && Math.abs(shownS - 4.25) < 0.3 && e1b && e1b.lap === 22 && amber,
-      `marker hidden in ${before.length} frames before lap 20, visible in ${during.length} frames laps 20–22, hidden in ${afterSc.length} after; ` +
+        afterSc.every((f) => f.sc === 'hidden') && shownS !== null && Math.abs(shownS - 4.25) < 0.3 && e1b && e1b.lap === 22 && amber && outlineBad.length === 0,
+      `?seed=42&sc=20&incidents=off; marker hidden in ${before.length} frames before lap 20, visible in ${during.length} frames laps 20–22, hidden in ${afterSc.length} after; ` +
+      `outline/marker disagreements in ${outlineBad.length} of ${racing.length} racing frames; ` +
       `SAFETY CAR DEPLOYED (amber) on screen ${shownS && shownS.toFixed(2)} s at Normal (250 ms slide-in + 4.0 s); SAFETY CAR IN THIS LAP first shown on lap ${e1b && e1b.lap}`);
   });
 }
 
 // B3 placement: SC marker drawn at the leader's mapped position, every frame of laps 20–22.
 async function b3place() {
-  await withPage(9404, `${BASE}?seed=42&sc=20`, {}, async (p) => {
+  await withPage(9404, `${BASE}?seed=42&sc=20&incidents=off`, {}, async (p) => {
     await start(p, { fast: true });
-    await until(p, visible('overlay-sc'), { stayOut: false });
-    await p.clickEl('#btn-sc-stay');
+    await until(p, visible('overlay-neutral'), { stayOut: false });
+    await p.clickEl('#btn-neutral-stay');
     await startRecorder(p, `(() => { const lead = Number(document.querySelector('#tower-body tr').dataset.slot);
       const d = document.querySelector('#map g.car[data-slot="' + lead + '"] .dot');
       const r = document.querySelector('#map .sc-marker rect');
@@ -227,7 +232,7 @@ async function b3place() {
 
 // ---------- B4 Tower toggle, icons, stripes and arrows ----------
 async function b4() {
-  await withPage(9405, `${BASE}?seed=42`, {}, async (p) => {
+  await withPage(9405, `${BASE}?seed=42&incidents=off`, {}, async (p) => {
     await start(p, { fast: true });
     const headStart = await p.eval(`document.getElementById('tower-mode-head').textContent`);
     // Arrows: snapshot the tower at every boundary from lap 1 to lap 30.
@@ -274,21 +279,28 @@ async function b4() {
     const intOk = int.every((r, i) => i === 0 ? r.cells[6] === 'LEAD' && gap[0].cells[6] === 'LEAD'
       : Math.abs(num(r.cells[6]) - (num(gap[i].cells[6]) - (i === 1 ? 0 : num(gap[i - 1].cells[6])))) <= 0.11);
     const looks = await p.eval(`[...document.querySelectorAll('#tower-body tr')].map(tr => { const chip = tr.querySelector('.chip');
+      const st = getComputedStyle(tr.querySelector('td.stripe-cell .stripe')); const box = tr.getBoundingClientRect();
       return { letter: chip.textContent, bg: getComputedStyle(chip).backgroundColor, radius: getComputedStyle(chip).borderRadius,
-        stripe: getComputedStyle(tr.querySelector('td.stripe span')).backgroundColor, slot: Number(tr.dataset.slot) }; })`);
+        stripeColour: st.backgroundColor, stripeImage: st.backgroundImage, slot: Number(tr.dataset.slot), top: box.top, bottom: box.bottom }; })`);
     const tyreRgb = { S: 'rgb(229, 72, 77)', M: 'rgb(255, 210, 63)', H: 'rgb(241, 244, 248)' };
-    const teamRgb = ['rgb(139, 92, 246)', 'rgb(224, 177, 46)', 'rgb(138, 154, 43)', 'rgb(212, 107, 216)', 'rgb(168, 119, 78)', 'rgb(227, 213, 184)'];
-    const looksOk = looks.every((l) => tyreRgb[l.letter] === l.bg && l.radius === '50%' && l.stripe === teamRgb[l.slot]);
-    record('B4 Tower INT/GAP toggle (G), round tyre icons, team stripes',
-      headStart === 'INT' && head1 === 'INT' && head2 === 'GAP' && head3 === 'INT' && intOk && looksOk,
+    const hex = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+    // Car A: a solid stripe in the team colour. Car B (§3.6a): a split stripe, two 2 px bars with a 2 px gap.
+    const stripeOk = (l) => B.ROSTER[l.slot].car === 'A'
+      ? l.stripeColour === hex(B.ROSTER[l.slot].colour) && l.stripeImage === 'none'
+      : l.stripeImage.includes(hex(B.ROSTER[l.slot].colour)) && /transparent 2px, transparent 4px|rgba\(0, 0, 0, 0\) 2px, rgba\(0, 0, 0, 0\) 4px/.test(l.stripeImage);
+    const looksOk = looks.every((l) => tyreRgb[l.letter] === l.bg && l.radius === '50%' && stripeOk(l));
+    const allVisible = looks.length === 12 && looks.every((l) => l.top >= 84 && l.bottom <= 604);
+    record('B4 Tower: 12 rows all visible, INT/GAP toggle (G), round tyre icons, team stripes (split for car B)',
+      headStart === 'INT' && head1 === 'INT' && head2 === 'GAP' && head3 === 'INT' && intOk && looksOk && allVisible,
       `header at start ${headStart}; at lap 30: ${head1} → G → ${head2} → G → ${head3}; INT = GAP difference to car ahead for all rows (±0.11 rounding): ${intOk}; ` +
-      `INT ${JSON.stringify(int.map((r) => r.cells[6]))} GAP ${JSON.stringify(gap.map((r) => r.cells[6]))}; icons/stripes correct: ${looksOk}`);
+      `INT ${JSON.stringify(int.map((r) => r.cells[6]))} GAP ${JSON.stringify(gap.map((r) => r.cells[6]))}; icons/stripes correct: ${looksOk}; ` +
+      `${looks.length} rows inside the tower box (y 84–604): ${allVisible}; stripes ${JSON.stringify(looks.slice(0, 2).map((l) => l.stripeImage === 'none' ? l.stripeColour : l.stripeImage))}…`);
   });
 }
 
 // ---------- B5 Pit-stop pop-up, sound, radio; merged rival pit stops ----------
 async function b5() {
-  await withPage(9406, `${BASE}?seed=42`, {}, async (p) => {
+  await withPage(9406, `${BASE}?seed=42&incidents=off`, {}, async (p) => {
     await start(p, { fast: true });
     await startRecorder(p, popupSnap);
     await until(p, `${lapNow} === 10`);
@@ -306,27 +318,35 @@ async function b5() {
     const guns = audio.filter((e) => e.ev === 'noise' && e.filter === 'highpass' && e.freq === 3000).length;
     const saw = audio.some((e) => e.ev === 'osc' && e.type === 'sawtooth' && e.filter === 'lowpass');
     const merged = popups.filter((f) => f.line1 === 'PIT STOPS');
-    const singlesAt14 = popups.filter((f) => /^PIT STOP · (HOL|MOR)$/.test(f.line1));
+    // Independent count from a Node replica: boundaries with 2+ rival stops must never show a single PIT STOP pop-up.
+    const rep = Sim.createRace(params, { difficulty: 'normal', startCompound: 'medium', seed: 42 }, { incidents_off: true });
+    const multi = new Set(); const multiCodes = {};
+    while (rep.lap < 16) {
+      if (rep.lap + 1 === 10) Sim.setPlayerBox(rep, 'hard');
+      const ev = Sim.stepRaceLap(rep, params).events.filter((e) => e.type === 'pit_stop' && e.slot !== ME);
+      if (ev.length >= 2) { multi.add(rep.lap); for (const e of ev) multiCodes[B.ROSTER[e.slot].code] = rep.lap; }
+    }
+    const wrongSingles = popups.filter((f) => /^PIT STOP · (\w{3})$/.test(f.line1) && f.line1 !== 'PIT STOP · VAR' && multiCodes[f.line1.slice(-3)] !== undefined);
     record('B5 Pit-stop pop-up, wheel-gun sound and R8; rival stops merged',
-      mine && mine.line2 === 'Medium → Hard · 23.0 s' && mine.lap === 11 && guns === 4 && saw && /ENGINEER\s*Good stop\. Out in P\d on Hard\./.test(radio) &&
-        merged.length >= 1 && merged.every((f) => /^(\w{3} [\d.]+ s( \(SC\))?)( · \w{3} [\d.]+ s( \(SC\))?)+( \+\d+)?$/.test(f.line2)) && singlesAt14.length === 0,
-      `"${mine && mine.line1}" / "${mine && mine.line2}" shown on lap ${mine && mine.lap}; wheel-gun bursts ${guns}, sawtooth pull-away ${saw}; ` +
-      `radio R8 present; merged pop-ups ${JSON.stringify(merged.map((f) => f.line2))}; separate HOL/MOR pop-ups ${singlesAt14.length}`);
+      mine && mine.line2 === 'Medium → Hard · 23.0 s' && mine.lap === 11 && guns === 4 && saw && /ENGINEER\s*Good stop\. Out in P\d+ on Hard\./.test(radio) &&
+        multi.size >= 1 && merged.length >= 1 && merged.every((f) => /^(\w{3} [\d.]+ s( \((SC|VSC)\))?)( · \w{3} [\d.]+ s( \((SC|VSC)\))?)+( \+\d+)?$/.test(f.line2)) && wrongSingles.length === 0,
+      `?seed=42&incidents=off; "${mine && mine.line1}" / "${mine && mine.line2}" shown on lap ${mine && mine.lap}; wheel-gun bursts ${guns}, sawtooth pull-away ${saw}; ` +
+      `radio R8 present; boundaries with 2+ rival stops (replica) ${[...multi].join(',')}; merged pop-ups ${JSON.stringify(merged.map((f) => f.line2))}; single pop-ups for those cars ${wrongSingles.length}`);
   });
 }
 
 // ---------- B6 Battle, B7 Fastest lap (full race, seed 42) ----------
 async function b6b7() {
-  await withPage(9407, `${BASE}?seed=42`, {}, async (p) => {
+  await withPage(9407, `${BASE}?seed=42&incidents=off`, {}, async (p) => {
     await start(p, { fast: true });
     await startRecorder(p, popupSnap);
     const snaps = {};
     let lap = 1;
     while (!(await p.eval(`!document.getElementById('screen-result').hidden`))) {
-      if (await p.eval(visible('overlay-sc'))) await p.clickEl('#btn-sc-stay');
+      if (await p.eval(visible('overlay-neutral'))) await p.clickEl('#btn-neutral-stay');
       const now = await p.eval(`document.getElementById('screen-race').hidden ? 0 : ${lapNow}`);
       if (now && now !== lap) {
-        snaps[now - 1] = await p.eval(`({ rows: ${towerSnap}, flag: document.getElementById('flag-status').textContent })`);
+        snaps[now - 1] = await p.eval(`({ rows: ${towerSnap}, flag: document.getElementById('flag-text').textContent })`);
         lap = now;
       }
       await sleep(20);
@@ -342,7 +362,7 @@ async function b6b7() {
     const bBad = [];
     const lastByPair = {};
     for (const f of battles) {
-      const k = Number(f.line1.match(/P(\d)/)[1]);
+      const k = Number(f.line1.match(/P(\d+)/)[1]);
       const [a, b] = f.line2.match(/^(\w{3}) vs (\w{3})/).slice(1);
       const snap = snaps[f.lap - 1];
       const row = snap && snap.rows[k];
@@ -465,6 +485,7 @@ async function b9() {
     await p.send('Page.reload');
     await sleep(800);
     const setupLabel = await p.eval(`document.getElementById('setup-sound').textContent`);
+    await p.eval(`document.getElementById('btn-grid').click()`);
     await p.clickEl('#btn-start');
     await sleep(150);
     const raceLabel = await p.eval(`document.getElementById('btn-sound').textContent`);
@@ -518,7 +539,8 @@ async function b10() {
 // ---------- B11 First-click gating ----------
 async function b11() {
   await withPage(9413, `${BASE}?seed=42`, { initScripts: [AUDIO_SPY, SPY_SPEECH] }, async (p) => {
-    // Drive a race with untrusted (scripted) clicks only: START, GO, FAST, BOX. None may unlock audio.
+    // Drive a race with untrusted (scripted) clicks only: GRID, START, GO, FAST, BOX. None may unlock audio.
+    await p.eval(`document.getElementById('btn-grid').click()`);
     await p.eval(`document.getElementById('btn-start').click()`);
     await sleep(100);
     await p.eval(`document.getElementById('btn-go').click()`);
@@ -529,7 +551,7 @@ async function b11() {
     const locked = await p.eval(`({ state: PitWallAudio.state, ctx: window.__ctxCount, speak: window.__speakCalls, speaking: speechSynthesis.speaking,
       lines: document.querySelectorAll('#radio li').length, live: ${visible('radio-live')} })`);
     await p.eval(`document.getElementById('btn-pause').click()`);
-    await p.clickEl('.radio-card h2'); // one trusted click on plain text
+    await p.clickEl('.radio-card .transcript-title'); // one trusted click on plain text
     await sleep(200);
     const unlocked = await p.eval(`({ state: PitWallAudio.state, ctx: window.__ctxCount, resumed: window.__audioLog.some(e => e.ev === 'resume') })`);
     record('B11 First-click gating: locked until the first trusted gesture, then running',
@@ -539,6 +561,7 @@ async function b11() {
       `speaking ${locked.speaking}, transcript lines ${locked.lines}; after one real click: state "${unlocked.state}", AudioContexts ${unlocked.ctx}, resume() called ${unlocked.resumed}`);
   });
   await withPage(9414, `${BASE}?seed=42`, {}, async (p) => {
+    await p.eval(`document.getElementById('btn-grid').click()`);
     await p.clickEl('#btn-start');
     await sleep(150);
     const t0 = await p.eval('performance.now()');
@@ -557,11 +580,11 @@ async function b11() {
 
 // ---------- B12 Reduced motion ----------
 async function motionProbe(port, reduced) {
-  return withPage(port, `${BASE}?seed=42&sc=4`, { reducedMotion: reduced }, async (p) => {
+  return withPage(port, `${BASE}?seed=42&sc=4&incidents=off`, { reducedMotion: reduced }, async (p) => {
     await start(p, { fast: true });
     // Dots within one lap.
     await until(p, `${lapNow} === 2`);
-    await startRecorder(p, `Object.assign({ lap: ${lapNow} }, ${dotSnap(0)})`);
+    await startRecorder(p, `Object.assign({ lap: ${lapNow} }, ${dotSnap(ME)})`);
     await until(p, `${lapNow} === 3`);
     const frames = (await stopRecorder(p)).filter((f) => f.lap === 2);
     const moves = new Set(frames.map((f) => `${f.x.toFixed(3)},${f.y.toFixed(3)}`)).size;
@@ -574,9 +597,9 @@ async function motionProbe(port, reduced) {
     const w2 = await p.eval(liveSnap);
     // Pop-up slide and SC flag (SC on lap 4).
     await startRecorder(p, popupSnap);
-    await until(p, visible('overlay-sc'), { stayOut: false });
-    const flagAnim = await p.eval(`getComputedStyle(document.getElementById('flag-status')).animationName`);
-    await p.clickEl('#btn-sc-stay');
+    await until(p, visible('overlay-neutral'), { stayOut: false });
+    const flagAnim = await p.eval(`getComputedStyle(document.getElementById('flag-banner')).animationName`);
+    await p.clickEl('#btn-neutral-stay');
     await until(p, `${lapNow} === 7`, { stayOut: false });
     const pf = await stopRecorder(p);
     const isShown = (f) => f.cls.includes('shown') && !f.cls.includes('gated');
@@ -600,13 +623,8 @@ async function resultRun(port, url, reduced) {
 }
 
 async function b12() {
-  const scratch = mkdtempSync(join(process.env.SCRATCH || tmpdir(), 'ab33796-'));
-  execSync(`git archive ab33796 output/developer | tar -x -C "${scratch}"`, { cwd: fileURLToPath(new URL('../../..', import.meta.url)) });
-  const oldBase = `file://${scratch}/output/developer/index.html`.replace(/ /g, '%20');
   const [red, full] = await Promise.all([motionProbe(9415, true), motionProbe(9416, false)]);
-  const [rRed, rFull, rOld] = await Promise.all([
-    resultRun(9417, `${BASE}?seed=42`, true), resultRun(9418, `${BASE}?seed=42`, false), resultRun(9419, `${oldBase}?seed=42`, false),
-  ]);
+  const [rRed, rFull] = await Promise.all([resultRun(9417, `${BASE}?seed=42`, true), resultRun(9418, `${BASE}?seed=42`, false)]);
   const fixed = [10, 17, 24, 14, 20, 12, 23, 16, 11, 19, 13, 18];
   const identity = (t) => t === 'none' || t === 'matrix(1, 0, 0, 1, 0, 0)';
   record('B12 Reduced motion: dots/SC only at boundaries, no slide, fixed wave, no pulse/flash',
@@ -614,15 +632,16 @@ async function b12() {
       JSON.stringify(red.w2.bars) === JSON.stringify(fixed) && red.flagAnim === 'none' && red.firstShown && identity(red.firstShown.transform) &&
       red.transition === '0s' && /^steps\(1(, end)?\)$/.test(red.rowAnim),
     `reduced: player dot ${red.moves} position over ${red.frames} frames of lap 2; halo animation "${red.halo}"; wave while speaking ${red.w1.bars.join(',')} then ${red.w2.bars.join(',')}; ` +
-    `SC flag animation "${red.flagAnim}"; first pop-up frame transform "${red.firstShown && red.firstShown.transform}", transition ${red.transition}; row highlight timing "${red.rowAnim}"`);
-  record('B12 Full motion (control): dots move every frame, slide-in, random wave, pulse and flash on',
-    full.moves > 20 && full.halo === 'halo' && JSON.stringify(full.w1.bars) !== JSON.stringify(full.w2.bars) && full.flagAnim === 'flash' &&
+    `SC banner animation "${red.flagAnim}"; first pop-up frame transform "${red.firstShown && red.firstShown.transform}", transition ${red.transition}; row highlight timing "${red.rowAnim}"`);
+  record('B12 Full motion (control): dots move every frame, slide-in, random wave, halo and banner pulse on',
+    full.moves > 20 && full.halo === 'halo' && JSON.stringify(full.w1.bars) !== JSON.stringify(full.w2.bars) && full.flagAnim === 'pulse' &&
       full.firstShown && !identity(full.firstShown.transform) && full.transition !== '0s',
     `full: player dot ${full.moves} positions over ${full.frames} frames; halo "${full.halo}"; wave ${full.w1.bars.join(',')} then ${full.w2.bars.join(',')}; ` +
-    `SC flag "${full.flagAnim}"; first pop-up frame transform "${full.firstShown && full.firstShown.transform}", transition ${full.transition}; row highlight timing "${full.rowAnim}"`);
-  const same = JSON.stringify(rRed) === JSON.stringify(rFull) && JSON.stringify(rFull) === JSON.stringify(rOld);
-  record('B12 Results unchanged: reduced motion = full motion = build ab33796', same && rOld.length === 6,
-    `seed 42, MEDIUM, box lap 10 (Hard): ${same ? 'all three classification tables identical' : 'DIFFER'}; ${JSON.stringify(rFull)}${same ? '' : ` | ${JSON.stringify(rRed)} | ${JSON.stringify(rOld)}`}`);
+    `SC banner "${full.flagAnim}"; first pop-up frame transform "${full.firstShown && full.firstShown.transform}", transition ${full.transition}; row highlight timing "${full.rowAnim}"`);
+  // §13.2: the comparison with build ab33796 is retired (brief #3 changes the sim on purpose).
+  const same = JSON.stringify(rRed) === JSON.stringify(rFull);
+  record('B12 Results unchanged: reduced motion = full motion (same seed, tyre and box laps)', same && rFull.length === 12,
+    `seed 42, MEDIUM, box lap 10 (Hard): ${same ? 'both classification tables identical' : 'DIFFER'} (${rFull.length} rows); ${JSON.stringify(rFull)}${same ? '' : ` | ${JSON.stringify(rRed)}`}`);
 }
 
 // A thrown error is a FAIL for that test, never a silent pass. Tests run in small groups: two dozen
