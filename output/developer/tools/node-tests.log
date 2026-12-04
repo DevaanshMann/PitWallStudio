@@ -1,0 +1,147 @@
+$ node output/developer/sim.test.mjs
+PASS  params.json equals params-v3.json
+PASS  seeded generator matches CPython random()
+PASS  seed 0 and 4294967295 match CPython
+PASS  qualifying order and times (seed 20261203)  (P1=0:89.546 P2=1:89.645 P3=2:89.861 P4=3:90.073 P5=4:90.250 P6=5:90.548 P7=6:90.656 P8=7:90.851 P9=8:91.104 P10=9:91.349 P11=10:91.523 P12=11:91.722)
+PASS  pole-to-P12 spread 2.176 s  (2.176)
+PASS  race grid = qualifyingTimes; cum_s = (grid_position-1) × grid gap
+PASS  planner rows exactly as worked-example-v4  (S→M→S 4637.4 +0.0 | S→H→S 4649.5 +12.1 | M→H 4654.8 +17.4 | S→M→H 4656.3 +18.9 | M→S→H 4656.3 +18.9 | H→M→S 4664.4 +27.1)
+PASS  worked example total M→H within ±1 s  (4654.80 vs 4654.8)
+PASS  worked example total S→M→S within ±1 s  (4637.35 vs 4637.4)
+PASS  worked example total S→H→S within ±1 s  (4649.47 vs 4649.5)
+PASS  every candidate covers race_laps with ≥ 2 compounds
+PASS  raceDistanceKm = race_laps × length
+PASS  pit loss ordering SC < VSC < green (12 < 17 < 23)
+PASS  scRisk formula  (72.43 %)
+PASS  degradationLevel label matches its value  (0.0805 s/lap MEDIUM)
+PASS  incidents off: every lap follows the green lap formula  (5400 car-laps, max error 4.5e-13)
+PASS  SC lap 1: 20.8 s lead → intervals 0.75 s, gaps 0.00/0.75/1.50  (0.00/0.75/1.50)
+PASS  SC lap 2: order locked, every interval within [0.5, 1.0] (0.75)  (max 0.750)
+PASS  natural SCs: every interval 0.5–1.0 s after SC lap 1; non-pitting order unchanged  (365 SC deployments, largest P1–P2 lead before one 15.8 s)
+PASS  VSC lap: every non-pitting car gets the leader increment; P2/P3 gaps stay 4.0/10.0  (leader inc 101.58 s)
+PASS  VSC stop charges vsc_pit_loss_s (17 s) and the car is reinserted by cumulative time
+PASS  VSC lap 2: interval change ≤ 0.2 s for non-pitting cars  (10 intervals)
+PASS  GREEN stop on lap 20 costs 23 s
+PASS  SC stop on lap 20 costs 12 s
+PASS  VSC stop on lap 20 costs 17 s
+PASS  lap-15 VSC pit wave (seed 53): 7 known AI stops, preview P4, actual P4  (flag VSC, AI calls 7, preview P4, actual P4)
+PASS  rejoinPreview equals the reference projection on every boundary (60 races)  (2889/2889 identical)
+PASS  preview within 1 place of the actual position ≥ 95 % (GREEN, SC, VSC)  (GREEN 2383/2384 (99.96 %), SC 155/155 (100.00 %), VSC 346/347 (99.71 %))
+PASS  SC lap: preview equals the actual position with incidents off  (preview P12, actual P12)
+PASS  case A: Box lap 15 for Hard (CLIFF_WINDOW)  ({"action":"box","compound":"hard","target_lap":15,"reason_code":"CLIFF_WINDOW"})
+PASS  case B: Box lap 22 for Hard (SC_WINDOW)  ({"action":"box","compound":"hard","target_lap":22,"reason_code":"SC_WINDOW"})
+PASS  case C: Stay out (BELOW_THRESHOLD)  ({"action":"stay_out","compound":null,"target_lap":9,"reason_code":"BELOW_THRESHOLD"})
+PASS  retired → stay_out RETIRED
+PASS  VSC uses the green threshold, not SC (age 20 < 24)
+PASS  omitted, undefined and {} overrides give the same race
+PASS  overrides consume exactly the reference draws (generator state equal every lap)
+PASS  ?sc=20 → SC laps 20–22 (sc_duration_laps_min)
+PASS  ?vsc=30 → VSC laps 30–31
+PASS  flag_state_change events at start and restart
+PASS  ?incidents=off → no natural SC/VSC/DNF/puncture
+PASS  ?dnf=3@12 → mechanical_dnf, dnf_lap 12, removed from active_order, classified after finishers
+PASS  ?puncture=4@10 → puncture (no DNF), slow lap + 23 s stop, next harder compound, age reset
+PASS  puncture lap costs puncture_slow_lap_s + puncture_pit_loss_s  (68.00 s)
+PASS  forced puncture on a retired car → test_override_error TARGET_ALREADY_RETIRED, race continues
+PASS  forced DNF during SC keeps the flag
+PASS  invalid/conflicting overrides throw RaceTestOverrideError INVALID_TEST_OVERRIDES  (8 cases)
+PASS  adjacent forced SC (10–12) then VSC (13–14) is accepted
+PASS  overrides are stored normalized and frozen in race_state.test_overrides
+PASS  query adapter parses seed, incidents, sc, vsc, SLOT@N and CODE@N
+PASS  unknown driver code → RaceTestOverrideError
+PASS  same seed, same race
+PASS  contract field names present
+PASS  team membership by slot (model-spec-v6)
+PASS  race_position 1-based and equals active_order index + 1
+PASS  every running AI car finishes with 2 compounds (600 races)
+PASS  no stop on the last lap
+PASS  HARD: every SC-eligible AI car boxes on SC lap 12  (eligible [0,1,2,3,4,7,8,10,11] boxing [0,1,2,3,4,7,8,10,11])
+PASS  EASY: AI stop calls for lap 12 are the same with and without the SC  ([] vs [])
+PASS  one-compound player classified last of the running cars with RULE
+PASS  score arithmetic and points table  (P6 score 900)
+
+All tests passed.
+exit 0
+
+$ node output/developer/montecarlo.test.mjs
+PASS  sc_pct over 2000 seeds: 66.350 (report 66.82, tolerance ±3)
+PASS  vsc_pct over 2000 seeds: 93.450 (report 93.42, tolerance ±3)
+PASS  dnf_mean over 2000 seeds: 0.419 (report 0.405, tolerance ±0.1)
+PASS  puncture_mean over 2000 seeds: 0.049 (report 0.056, tolerance ±0.1)
+exit 0
+
+$ node output/developer/golden.test.mjs
+PASS  golden check vs sim-brief3: 240 races (20 seeds × 3 difficulties × 4 input sets), 141084 car-laps, 240 identical
+exit 0
+
+$ node output/developer/mapping.test.mjs
+PASS  circuit length 3.0892  (3.08925)
+PASS  vertex lap fractions match design §3.5  (max diff 4.9e-5)
+PASS  pit lane length 0.6025  (0.60250)
+PASS  pit box at r = 0.4086  (0.40863)
+PASS  pit entry fraction lands on Q0  (0.1201,0.8201)
+PASS  pit exit fraction lands on Q4  (0.6200,0.8500)
+PASS  GREEN: adjacent spacing = interval_s / lap_time_scale_s  (8258 pairs, max error 1.6e-16)
+PASS  SC: adjacent spacing = interval_s / lap_time_scale_s  (1235 pairs, max error 1.4e-16)
+PASS  VSC: adjacent spacing = interval_s / lap_time_scale_s  (1794 pairs, max error 1.2e-16)
+PASS  scale before the SC lap = leader clean lap × sc multiplier  (111.847 s)
+PASS  SC lap: dots 0.75 s apart, SC marker on the leader  (spacing 0.750 s)
+PASS  no SC marker on the restart lap
+PASS  DNF car removed from the map right after its lap
+PASS  intervals of running cars sum to the last car gap
+PASS  dot enters pit lane at pitEntryFraction (at Q0)  (p before entry 0.9360)
+PASS  still on the pit lane across the S/F boundary  (r 0.152 → 0.254)
+PASS  rejoins at pitExitFraction at its cum-based position (full P_s applied once)  (rejoin p 0.1038, cum-based p 0.1038)
+PASS  VSC lap: pit-lane P_s = vsc_pit_loss_s
+PASS  fastestLap_s is the minimum completed green lap
+PASS  lapped count = floor(gap_s / lap_time_scale_s) for every car
+
+All mapping tests passed.
+exit 0
+
+$ node output/developer/broadcast.test.mjs
+PASS  roster: 12 distinct codes, slot order LIN OKA DEL HOL BRA VAR BAT SAA RAM FEN MOR KER
+PASS  roster: VAR #7 Halcyon car A (player), LIN #8 Halcyon car B
+PASS  roster: both cars of a team share the colour
+PASS  arrows: ▲k/▼k set on change, visible 3 boundaries, none on retired cars  (2954 position changes checked)
+PASS  battle pop-ups: adjacent pair, one per boundary, never on SC/VSC laps  (1447 battle pop-ups)
+PASS  battle repeat: same pair not again within 5 boundaries
+PASS  fastest lap: no pop-up laps 1–2, each strictly faster  (218 pop-ups)
+PASS  pit pop-ups: player own, rivals merged (3 codes then +n)  (Medium → Hard · 12.0 s (SC) | LIN 12.0 s (SC) · OKA 12.0 s (SC) · DEL 12.0 s (SC) +6)
+PASS  E1a SAFETY CAR DEPLOYED at the boundary before the SC lap
+PASS  E1b SAFETY CAR IN THIS LAP on the last SC lap only
+PASS  E1c VIRTUAL SAFETY CAR at the lap-19 boundary
+PASS  E1d VSC ENDING at the lap-20 boundary (lap 21 is the last VSC lap)
+PASS  no battle pop-ups on the VSC boundaries
+PASS  E5 teammate retirement: RETIRED · LIN / Lindqvist — mechanical, priority 2
+PASS  E6 player puncture: PUNCTURE · VAR / Medium · pitting, priority 2
+PASS  E5 rival retirement priority 3
+PASS  player retirement makes no E5 pop-up (overlay instead)
+PASS  E5 merges: RETIRED / OKA · DEL · HOL +1  (OKA · DEL · HOL +1)
+PASS  queue drops the lowest-priority item when a 4th arrives
+PASS  stale E3/E4 dropped at the next boundary
+PASS  E1c pre-empts the showing pop-up (slide-out)
+PASS  only the newer of two E1 items waits
+PASS  E1 shows next
+PASS  Fast speed shortens durations by 0.8  (3000 ms vs 2400 ms)
+
+All broadcast tests passed.
+exit 0
+
+$ node output/developer/tools/static-checks.mjs
+PASS  params.json identical to output/race-engineer/params-v3.json  (byte-for-byte equal)
+PASS  params.js embeds params.json unchanged  (generated by embed-params.sh)
+PASS  sim.js has no DOM access  (0 lines use document./window./location./navigator.)
+PASS  mapping.js has no DOM access  (0 lines use document./window./location./navigator.)
+PASS  broadcast.js has no DOM access  (0 lines use document./window./location./navigator.)
+PASS  no image/audio/font files in output/developer  (28 files, all code/text)
+PASS  no fetch / <audio> / <img> / Audio() / url() loads in game files (url(#id) SVG paint references allowed)  (none found)
+PASS  index.html loads only local JS/CSS  (data:,, style.css, params.js, sim.js, mapping.js, broadcast.js, audio.js, map.js, game.js)
+PASS  system font stacks only (no @font-face, no web fonts)  (5 font declarations, stack var(--ui-font))
+PASS  no official F1 names in game files  (none found)
+PASS  AudioContext created/resumed only inside unlock() on a trusted gesture  (audio.js:52-78 unlock(); new AudioContext at line 58, resume() at line 59; listeners: pointerdown/keydown capture, e.isTrusted required)
+PASS  speak() reachable only after unlock (request() discards calls while locked)  (speechSynthesis.speak at audio.js:241; request() returns early while S.locked)
+
+All static checks passed.
+exit 0
+

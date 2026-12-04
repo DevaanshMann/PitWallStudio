@@ -1,10 +1,47 @@
 # Pit Wall — Build notes (v4: race weekend, brief #3)
 
-**Task 39 (in progress):** Fixed: W9 (design v10). Fixed: #1 (review 24) is Part 2, waiting for model v8.
-- **W9 / design-doc-v10 §3.2b:** the race control log now orders a boundary's lines, top to bottom, as FASTEST LAP,
-  flag, RETIRED, PIT, PUNCTURE (`game.js` `logBoundary`). The W9 check is literal again (the RETIRED line is the top
-  line at the lap-15 boundary), and the BLOCKED path is removed from `tools/accept-weekend.mjs`. ONLY=W9 run: PASS.
-  Interpretation P-3 below is superseded. The full test re-run is done at the end of task 39.
+## Task 39 (v4.1): Fixed: #1 (review 24); W9 (design v10)
+
+**Task:** `tasks/done/39-developer-fix-weekend-v2.md`. **Inputs:** `reviews/24-review-developer-v1.md`,
+`output/race-engineer/model-spec-v8.md` (APPROVED, `reviews/38-review-race-engineer-v5.md`), `worked-example-v6.md`,
+`rejoin-accuracy-v8.md` + `rejoin_accuracy_v8.js`, `output/game-designer/design-doc-v10.md` (APPROVED,
+`reviews/42-review-game-designer-v6.md`), `params-v3.json` (unchanged).
+**Commits:** `bd37f83` log order · `797ddac` rejoin preview · final notes commit.
+
+- **Fixed: #1 (review 24), the rejoin preview.**
+  - `sim.js` `rejoinPreview(race_state, params)` follows model-spec-v8. At the boundary it projects the running lap
+    with expected pace (noise at its mean, no incidents) and the flag multiplier. It adds the flag's pit loss for the
+    player and for every AI car whose box call for that lap is already known. It then applies the GREEN / VSC / SC
+    queue rule (M-4).
+  - `game.js` calls it once per boundary (pit call, SC/VSC overlay, `PitWallQA.rejoin`).
+  - **Evidence:**
+    - The review's lap-15 VSC case (seed 53, 7 AI stops) now gives preview P4 and actual P4. v7 said P7.
+    - The node implementation equals the Race Engineer's reference `rejoinPreviewV8` on 2,889/2,889 boundaries.
+    - Within one place of the actual position in 99.96 % GREEN, 100 % SC and 99.71 % VSC cases (60 races).
+    - New browser case R24 (`?seed=53&vsc=15&incidents=off`, Soft start): before the stop the pit call reads
+      `Rejoin P4 if you box now · loss 17.0 s (VSC)`, which equals the model. After BOX + RESUME, 7 AI cars show PIT
+      and the player is P4 (difference 0; the model's stated accuracy is ±1 place).
+- **Fixed: W9 (design v10 §3.2b).** The log order inside a boundary is now, top to bottom: FASTEST LAP, flag, RETIRED,
+  PIT, PUNCTURE. W9 bullet 1 passes as written (`L15 RETIRED BAT Batista — mechanical. Out on lap 15.` is the top
+  line), and nothing is BLOCKED. Interpretation P-3 is superseded.
+- **Golden reference: not regenerated.** Race results do not change: the preview never feeds back into the race step,
+  and the log order is display only. `golden.test.mjs` still finds 240/240 races identical to `tools/golden/sim-brief3.js`.
+- **Re-check (all logs regenerated in `tools/`):**
+  - `node-tests.log`: six files, all exit 0, 121 PASS, 0 FAIL.
+  - `accept-browser.log`: 14 PASS, exit 0.
+  - `accept-broadcast.log`: 19 PASS, exit 0.
+  - `accept-weekend.log`: 23 PASS (W1–W14 + R24), exit 0.
+  - No console errors or non-`file://` requests in any browser run.
+  - W4: 1280 × 800 with no scroll on every screen.
+  - Race length at Normal: 150.8 s.
+- **Tests changed:**
+  - `sim.test.mjs`: the v4 cumulative-gap rejoin cases (P9/P8/P9 and the 6th-argument tie-break) are retired with the
+    v7 function. They are replaced by the v8 cases above.
+  - `accept-weekend.mjs`: W5 now calls the v8 signature, W9 is literal, and R24 is new.
+
+---
+
+# Build notes of brief #3 (task 23)
 
 **Task:** `tasks/done/23-developer-build-weekend.md`
 **Inputs (approved set listed in task 23):**
