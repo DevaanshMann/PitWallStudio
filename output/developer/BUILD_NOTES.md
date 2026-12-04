@@ -1,6 +1,6 @@
 # Pit Wall — Build notes (v4: race weekend, brief #3)
 
-**Task:** `tasks/in-progress/23-developer-build-weekend.md`
+**Task:** `tasks/done/23-developer-build-weekend.md`
 **Inputs (approved set listed in task 23):**
 - Model: `output/race-engineer/model-spec-v7.md` (APPROVED, `reviews/34-review-race-engineer-v4.md`; it supersedes v6,
   approved in review 30) with `worked-example-v5.md` + `worked_example_v5.py`, and the unchanged companions
